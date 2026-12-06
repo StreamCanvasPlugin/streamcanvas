@@ -36,6 +36,12 @@ include(compilerconfig)
 include(defaults)
 include(helpers)
 
+# The CI presets turn on warnings-as-errors. Apply that to the plugin target
+# only (set below), not to the engine or the CPM dependencies, which are
+# not written against the OBS template's warning set.
+set(PLUGIN_WARNING_AS_ERROR ${CMAKE_COMPILE_WARNING_AS_ERROR})
+set(CMAKE_COMPILE_WARNING_AS_ERROR OFF)
+
 # Must come after include(defaults) so Qt6 is in CMAKE_PREFIX_PATH
 # (on macOS/Windows, defaults downloads the prebuilt OBS deps that contain Qt6)
 cpmaddpackage(
@@ -46,6 +52,7 @@ cpmaddpackage(
 )
 
 add_library(${CMAKE_PROJECT_NAME} MODULE)
+set_target_properties(${CMAKE_PROJECT_NAME} PROPERTIES COMPILE_WARNING_AS_ERROR "${PLUGIN_WARNING_AS_ERROR}")
 
 find_package(libobs REQUIRED)
 target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE OBS::libobs)
