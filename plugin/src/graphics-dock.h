@@ -24,8 +24,8 @@ with this program; if not, see <https://www.gnu.org/licenses/>.
 #include "shared-title.h"
 #include "title-settings-dialog.h"
 
-#include <QTableWidget>
 #include <QPushButton>
+#include <QTableWidget>
 #include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>

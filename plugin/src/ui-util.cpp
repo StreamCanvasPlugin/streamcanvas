@@ -34,7 +34,7 @@ QToolButton* makeIconButton(Icons16 id, const QString& tooltip)
 
 QString displayNameForPath(const QString& path, const QString& fallback)
 {
-    QString name = QString::fromStdString(
-        std::filesystem::path(path.toStdString()).stem().string());
+    QString name =
+        QString::fromStdString(std::filesystem::path(path.toStdString()).stem().string());
     return name.isEmpty() ? fallback : name;
 }

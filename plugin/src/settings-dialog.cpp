@@ -158,19 +158,18 @@ void SettingsDialog::setDataSources(const QList<DataSourceRow>& rows)
         // index would go stale as soon as rows are added/removed.
         const QString id = src.id;
         if (reloadBtn) {
-            connect(reloadBtn, &QToolButton::clicked, this, [this, id]() {
-                emit dataSourceReloadRequested(id);
-            });
+            connect(reloadBtn, &QToolButton::clicked, this,
+                    [this, id]() { emit dataSourceReloadRequested(id); });
         }
-        connect(removeBtn, &QToolButton::clicked, this, [this, id]() {
-            emit dataSourceRemoveRequested(id);
-        });
+        connect(removeBtn, &QToolButton::clicked, this,
+                [this, id]() { emit dataSourceRemoveRequested(id); });
     }
 }
 
 void SettingsDialog::onBrowseClicked()
 {
-    QString path = QFileDialog::getOpenFileName(this, "Select Editor Executable", m_editorPathEdit->text());
+    QString path =
+        QFileDialog::getOpenFileName(this, "Select Editor Executable", m_editorPathEdit->text());
     if (!path.isEmpty())
         m_editorPathEdit->setText(path);
 }
@@ -182,9 +181,9 @@ void SettingsDialog::onSaveClicked()
 
 void SettingsDialog::onAddDataSourceClicked()
 {
-    QString path = QFileDialog::getOpenFileName(
-        this, "Add Data Source", QString(),
-        "Data Files (*.json *.csv *.lua);;JSON Files (*.json);;CSV Files (*.csv);;Lua Scripts (*.lua)");
+    QString path = QFileDialog::getOpenFileName(this, "Add Data Source", QString(),
+                                                "Data Files (*.json *.csv *.lua);;JSON Files "
+                                                "(*.json);;CSV Files (*.csv);;Lua Scripts (*.lua)");
     if (path.isEmpty())
         return;
 

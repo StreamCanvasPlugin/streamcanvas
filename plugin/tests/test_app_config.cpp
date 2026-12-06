@@ -61,22 +61,30 @@ void TestV6RoundTrip()
 
     Check(loaded.dataSources.size() == 2, "V6RoundTrip: data_sources count preserved");
     if (loaded.dataSources.size() == 2) {
-        Check(loaded.dataSources[0].id == cfg.dataSources[0].id, "V6RoundTrip: data_sources[0].id preserved");
-        Check(loaded.dataSources[0].path == "/home/u/feed1.lua", "V6RoundTrip: data_sources[0].path preserved");
-        Check(loaded.dataSources[1].id == cfg.dataSources[1].id, "V6RoundTrip: data_sources[1].id preserved");
-        Check(loaded.dataSources[1].path == "/home/u/feed2.json", "V6RoundTrip: data_sources[1].path preserved");
+        Check(loaded.dataSources[0].id == cfg.dataSources[0].id,
+              "V6RoundTrip: data_sources[0].id preserved");
+        Check(loaded.dataSources[0].path == "/home/u/feed1.lua",
+              "V6RoundTrip: data_sources[0].path preserved");
+        Check(loaded.dataSources[1].id == cfg.dataSources[1].id,
+              "V6RoundTrip: data_sources[1].id preserved");
+        Check(loaded.dataSources[1].path == "/home/u/feed2.json",
+              "V6RoundTrip: data_sources[1].path preserved");
     }
 
     Check(loaded.titles.size() == 2, "V6RoundTrip: titles count preserved");
     if (loaded.titles.size() == 2) {
         Check(loaded.titles[0].id == cfg.titles[0].id, "V6RoundTrip: titles[0].id preserved");
-        Check(loaded.titles[0].path == "/home/u/title1.ogt", "V6RoundTrip: titles[0].path preserved");
-        Check(loaded.titles[0].dataSourceId == cfg.dataSources[0].id, "V6RoundTrip: titles[0].dataSourceId preserved");
+        Check(loaded.titles[0].path == "/home/u/title1.ogt",
+              "V6RoundTrip: titles[0].path preserved");
+        Check(loaded.titles[0].dataSourceId == cfg.dataSources[0].id,
+              "V6RoundTrip: titles[0].dataSourceId preserved");
         Check(loaded.titles[0].duration == 5.5, "V6RoundTrip: titles[0].duration preserved");
 
         Check(loaded.titles[1].id == cfg.titles[1].id, "V6RoundTrip: titles[1].id preserved");
-        Check(loaded.titles[1].path == "/home/u/title2.ogt", "V6RoundTrip: titles[1].path preserved");
-        Check(loaded.titles[1].dataSourceId.empty(), "V6RoundTrip: titles[1].dataSourceId preserved as empty");
+        Check(loaded.titles[1].path == "/home/u/title2.ogt",
+              "V6RoundTrip: titles[1].path preserved");
+        Check(loaded.titles[1].dataSourceId.empty(),
+              "V6RoundTrip: titles[1].dataSourceId preserved as empty");
         Check(loaded.titles[1].duration == -1.0, "V6RoundTrip: titles[1].duration preserved");
     }
 }
@@ -113,25 +121,30 @@ void TestV5ToV6Migration()
           "V5Migration: data_sources[0] got a minted v4 uuid");
     Check(!loaded.dataSources[1].id.empty() && uuid::IsV4(loaded.dataSources[1].id),
           "V5Migration: data_sources[1] got a minted v4 uuid");
-    Check(loaded.dataSources[0].id != loaded.dataSources[1].id, "V5Migration: the two minted ids differ");
+    Check(loaded.dataSources[0].id != loaded.dataSources[1].id,
+          "V5Migration: the two minted ids differ");
 
     for (auto& te : loaded.titles)
-        Check(!te.id.empty() && uuid::IsV4(te.id), "V5Migration: every title got a minted v4 uuid id");
+        Check(!te.id.empty() && uuid::IsV4(te.id),
+              "V5Migration: every title got a minted v4 uuid id");
 
     Check(loaded.titles[0].dataSourceId == loaded.dataSources[0].id,
           "V5Migration: t1's data_source path rewritten to feedA's minted id");
     Check(loaded.titles[1].dataSourceId == loaded.dataSources[1].id,
           "V5Migration: t2's data_source path rewritten to feedB's minted id");
     Check(loaded.titles[1].duration == 3.0, "V5Migration: t2 duration preserved");
-    Check(loaded.titles[2].dataSourceId.empty(), "V5Migration: t3 (empty data_source path) stays unbound");
+    Check(loaded.titles[2].dataSourceId.empty(),
+          "V5Migration: t3 (empty data_source path) stays unbound");
 
     // Round-trip through Save and confirm bind_name never resurfaces.
     auto savedPath = (dir / "resaved.json").string();
     loaded.Save(savedPath);
     std::ifstream check(savedPath);
     std::string contents((std::istreambuf_iterator<char>(check)), std::istreambuf_iterator<char>());
-    Check(contents.find("bind_name") == std::string::npos, "V5Migration: bind_name absent from the saved output");
-    Check(contents.find("\"version\": 7") != std::string::npos, "V5Migration: saved output is tagged version 7");
+    Check(contents.find("bind_name") == std::string::npos,
+          "V5Migration: bind_name absent from the saved output");
+    Check(contents.find("\"version\": 7") != std::string::npos,
+          "V5Migration: saved output is tagged version 7");
 }
 
 void TestV5UnmatchedDataSourcePathEndsUpUnbound()
@@ -156,7 +169,8 @@ void TestV5UnmatchedDataSourcePathEndsUpUnbound()
 
     Check(loaded.titles.size() == 1, "V5Unmatched: title loaded");
     if (loaded.titles.size() == 1)
-        Check(loaded.titles[0].dataSourceId.empty(), "V5Unmatched: dataSourceId empty for an unmatched path");
+        Check(loaded.titles[0].dataSourceId.empty(),
+              "V5Unmatched: dataSourceId empty for an unmatched path");
 }
 
 void TestTwoTitlesSharingOneDataSourceResolveToSameId()
@@ -248,21 +262,27 @@ void TestV4ToV6Migration()
 
     AppConfig loaded = AppConfig::Load(path);
 
-    Check(loaded.dataSources.size() == 1, "V4Migration: exactly one pool entry backfilled (deduplicated)");
+    Check(loaded.dataSources.size() == 1,
+          "V4Migration: exactly one pool entry backfilled (deduplicated)");
     if (loaded.dataSources.size() == 1) {
-        Check(loaded.dataSources[0].path == "/home/u/feedA.lua", "V4Migration: backfilled pool entry has the shared feed path");
+        Check(loaded.dataSources[0].path == "/home/u/feedA.lua",
+              "V4Migration: backfilled pool entry has the shared feed path");
         Check(!loaded.dataSources[0].id.empty() && uuid::IsV4(loaded.dataSources[0].id),
               "V4Migration: backfilled pool entry got a minted v4 uuid");
     }
 
     Check(loaded.titles.size() == 3, "V4Migration: all three titles loaded");
     if (loaded.titles.size() == 3 && loaded.dataSources.size() == 1) {
-        Check(loaded.titles[0].dataSourceId == loaded.dataSources[0].id, "V4Migration: t1 keeps its data_source binding");
-        Check(!loaded.titles[0].id.empty() && uuid::IsV4(loaded.titles[0].id), "V4Migration: t1 got a minted id");
-        Check(loaded.titles[1].dataSourceId == loaded.dataSources[0].id, "V4Migration: t2 keeps its data_source binding");
+        Check(loaded.titles[0].dataSourceId == loaded.dataSources[0].id,
+              "V4Migration: t1 keeps its data_source binding");
+        Check(!loaded.titles[0].id.empty() && uuid::IsV4(loaded.titles[0].id),
+              "V4Migration: t1 got a minted id");
+        Check(loaded.titles[1].dataSourceId == loaded.dataSources[0].id,
+              "V4Migration: t2 keeps its data_source binding");
         Check(loaded.titles[1].duration == 3.0, "V4Migration: t2 duration preserved");
         Check(loaded.titles[2].dataSourceId.empty(), "V4Migration: t3 has no data_source binding");
-        Check(!loaded.titles[2].id.empty() && uuid::IsV4(loaded.titles[2].id), "V4Migration: t3 got a minted id");
+        Check(!loaded.titles[2].id.empty() && uuid::IsV4(loaded.titles[2].id),
+              "V4Migration: t3 got a minted id");
     }
 }
 
@@ -278,15 +298,20 @@ void TestV3PlainStringTitles()
 
     AppConfig loaded = AppConfig::Load(path);
 
-    Check(loaded.dataSources.empty(), "V3PlainStrings: no data sources (v3 titles never carried one)");
+    Check(loaded.dataSources.empty(),
+          "V3PlainStrings: no data sources (v3 titles never carried one)");
     Check(loaded.titles.size() == 2, "V3PlainStrings: both plain-string titles loaded");
     if (loaded.titles.size() == 2) {
         Check(loaded.titles[0].path == "/home/u/old1.ogt", "V3PlainStrings: titles[0].path");
-        Check(loaded.titles[0].dataSourceId.empty(), "V3PlainStrings: titles[0].dataSourceId defaults empty");
-        Check(loaded.titles[0].duration == -1.0, "V3PlainStrings: titles[0].duration defaults -1.0");
-        Check(!loaded.titles[0].id.empty() && uuid::IsV4(loaded.titles[0].id), "V3PlainStrings: titles[0] got a minted v4 uuid");
+        Check(loaded.titles[0].dataSourceId.empty(),
+              "V3PlainStrings: titles[0].dataSourceId defaults empty");
+        Check(loaded.titles[0].duration == -1.0,
+              "V3PlainStrings: titles[0].duration defaults -1.0");
+        Check(!loaded.titles[0].id.empty() && uuid::IsV4(loaded.titles[0].id),
+              "V3PlainStrings: titles[0] got a minted v4 uuid");
         Check(loaded.titles[1].path == "/home/u/old2.ogt", "V3PlainStrings: titles[1].path");
-        Check(loaded.titles[0].id != loaded.titles[1].id, "V3PlainStrings: the two minted ids differ");
+        Check(loaded.titles[0].id != loaded.titles[1].id,
+              "V3PlainStrings: the two minted ids differ");
     }
 }
 
@@ -306,10 +331,13 @@ void TestDataSourcesSurviveZeroTitles()
 
     AppConfig loaded = AppConfig::Load(path);
 
-    Check(loaded.dataSources.size() == 1, "ZeroTitles: data source survives round-trip with no titles present");
+    Check(loaded.dataSources.size() == 1,
+          "ZeroTitles: data source survives round-trip with no titles present");
     if (loaded.dataSources.size() == 1) {
-        Check(loaded.dataSources[0].path == "/home/u/onlyfeed.lua", "ZeroTitles: data source path intact");
-        Check(loaded.dataSources[0].id == cfg.dataSources[0].id, "ZeroTitles: data source id intact");
+        Check(loaded.dataSources[0].path == "/home/u/onlyfeed.lua",
+              "ZeroTitles: data source path intact");
+        Check(loaded.dataSources[0].id == cfg.dataSources[0].id,
+              "ZeroTitles: data source id intact");
     }
     Check(loaded.titles.empty(), "ZeroTitles: titles list correctly stays empty");
 }
@@ -333,14 +361,17 @@ void TestTitleWithMissingDataSourceFilePreserved()
 
     AppConfig loaded = AppConfig::Load(path);
 
-    Check(loaded.titles.size() == 1, "MissingFile: title preserved despite nonexistent data_source path");
+    Check(loaded.titles.size() == 1,
+          "MissingFile: title preserved despite nonexistent data_source path");
     if (loaded.titles.size() == 1)
         Check(loaded.titles[0].dataSourceId == dsId,
               "MissingFile: dataSourceId preserved verbatim, no existence check");
 
-    Check(loaded.dataSources.size() == 1, "MissingFile: data source entry preserved for a path that doesn't exist on disk");
+    Check(loaded.dataSources.size() == 1,
+          "MissingFile: data source entry preserved for a path that doesn't exist on disk");
     if (loaded.dataSources.size() == 1)
-        Check(loaded.dataSources[0].path == "/nonexistent/feed.lua", "MissingFile: data source path matches");
+        Check(loaded.dataSources[0].path == "/nonexistent/feed.lua",
+              "MissingFile: data source path matches");
 }
 
 void TestMalformedJsonReturnsEmptyConfig()
@@ -378,7 +409,8 @@ void TestMissingFileReturnsEmptyConfig()
 
     AppConfig loaded = AppConfig::Load(path);
 
-    Check(loaded.dataSources.empty(), "MissingConfigFile: dataSources empty for a nonexistent config path");
+    Check(loaded.dataSources.empty(),
+          "MissingConfigFile: dataSources empty for a nonexistent config path");
     Check(loaded.titles.empty(), "MissingConfigFile: titles empty for a nonexistent config path");
 }
 
@@ -403,17 +435,21 @@ void TestTitlesArrayMixingPlainStringsAndObjects()
 
     AppConfig loaded = AppConfig::Load(path);
 
-    Check(loaded.titles.size() == 2, "MixedTitlesArray: both the plain-string and object entries loaded");
+    Check(loaded.titles.size() == 2,
+          "MixedTitlesArray: both the plain-string and object entries loaded");
     if (loaded.titles.size() != 2)
         return;
 
-    Check(loaded.titles[0].path == "/home/u/plain.ogt", "MixedTitlesArray: plain-string entry's path");
-    Check(loaded.titles[0].duration == -1.0, "MixedTitlesArray: plain-string entry defaults duration to -1.0");
+    Check(loaded.titles[0].path == "/home/u/plain.ogt",
+          "MixedTitlesArray: plain-string entry's path");
+    Check(loaded.titles[0].duration == -1.0,
+          "MixedTitlesArray: plain-string entry defaults duration to -1.0");
     Check(!loaded.titles[0].id.empty() && uuid::IsV4(loaded.titles[0].id),
           "MixedTitlesArray: plain-string entry got a minted v4 uuid");
 
     Check(loaded.titles[1].path == "/home/u/obj.ogt", "MixedTitlesArray: object entry's path");
-    Check(loaded.titles[1].id == "33333333-3333-4333-8333-333333333333", "MixedTitlesArray: object entry's own id preserved");
+    Check(loaded.titles[1].id == "33333333-3333-4333-8333-333333333333",
+          "MixedTitlesArray: object entry's own id preserved");
     Check(loaded.titles[1].duration == 2.5, "MixedTitlesArray: object entry's duration preserved");
 }
 
@@ -448,8 +484,9 @@ void TestV6HandEditedTitleMissingIdGetsMintedWithoutDisturbingDataSources()
     if (loaded.titles.size() == 1) {
         Check(!loaded.titles[0].id.empty() && uuid::IsV4(loaded.titles[0].id),
               "V6TitleMissingId: title with a missing id got one minted");
-        Check(loaded.titles[0].dataSourceId == "11111111-1111-4111-8111-111111111111",
-              "V6TitleMissingId: title's pre-existing id-valued data_source binding survives intact");
+        Check(
+            loaded.titles[0].dataSourceId == "11111111-1111-4111-8111-111111111111",
+            "V6TitleMissingId: title's pre-existing id-valued data_source binding survives intact");
     }
 }
 
@@ -481,7 +518,8 @@ void TestV6HandEditedMissingDataSourceIdRepairsOnlyThatEntry()
     WriteFile(path, R"JSON({
         "version": 6,
         "data_sources": [
-            {"id": ")JSON" + originalGoodId + R"JSON(", "path": "/home/u/feedA.lua"},
+            {"id": ")JSON" +
+                        originalGoodId + R"JSON(", "path": "/home/u/feedA.lua"},
             {"path": "/home/u/feedB.json"}
         ],
         "titles": [
@@ -538,11 +576,13 @@ void TestVersionFallbackEmptyDataSourcesArray()
         })JSON");
 
         AppConfig loaded = AppConfig::Load(path);
-        Check(loaded.dataSources.empty(), "VersionFallback-v5: no data sources to backfill against");
+        Check(loaded.dataSources.empty(),
+              "VersionFallback-v5: no data sources to backfill against");
         Check(loaded.titles.size() == 1, "VersionFallback-v5: title loaded");
         if (loaded.titles.size() == 1)
             Check(loaded.titles[0].dataSourceId.empty(),
-                  "VersionFallback-v5: version<6 fallback treats data_source as an unmatched path -> cleared");
+                  "VersionFallback-v5: version<6 fallback treats data_source as an unmatched path "
+                  "-> cleared");
     }
     {
         // version >= 6 with an empty data_sources array: falls back to "is
@@ -564,7 +604,8 @@ void TestVersionFallbackEmptyDataSourcesArray()
         Check(loaded.titles.size() == 1, "VersionFallback-v6: title loaded");
         if (loaded.titles.size() == 1)
             Check(loaded.titles[0].dataSourceId == "some-stale-id",
-                  "VersionFallback-v6: version>=6 fallback trusts data_source as an id and preserves it verbatim");
+                  "VersionFallback-v6: version>=6 fallback trusts data_source as an id and "
+                  "preserves it verbatim");
     }
 }
 
@@ -593,7 +634,8 @@ void TestV5DuplicateDataSourcePathsKeepSeparateEntriesLastOneWinsBinding()
 
     AppConfig loaded = AppConfig::Load(path);
 
-    Check(loaded.dataSources.size() == 2, "DuplicateDsPaths: both duplicate-path entries kept as separate rows");
+    Check(loaded.dataSources.size() == 2,
+          "DuplicateDsPaths: both duplicate-path entries kept as separate rows");
     Check(loaded.titles.size() == 1, "DuplicateDsPaths: title loaded");
     if (loaded.dataSources.size() != 2 || loaded.titles.size() != 1)
         return;
@@ -601,7 +643,8 @@ void TestV5DuplicateDataSourcePathsKeepSeparateEntriesLastOneWinsBinding()
     Check(loaded.dataSources[0].id != loaded.dataSources[1].id,
           "DuplicateDsPaths: the two duplicate-path entries got distinct minted ids");
     Check(loaded.titles[0].dataSourceId == loaded.dataSources[1].id,
-          "DuplicateDsPaths: title's shared-path binding resolves to the LAST matching entry in the array");
+          "DuplicateDsPaths: title's shared-path binding resolves to the LAST matching entry in "
+          "the array");
 }
 
 void TestV6ObjectTitleMissingDurationDefaultsToMinusOne()
@@ -625,7 +668,8 @@ void TestV6ObjectTitleMissingDurationDefaultsToMinusOne()
 
     Check(loaded.titles.size() == 1, "MissingDuration: title loaded");
     if (loaded.titles.size() == 1)
-        Check(loaded.titles[0].duration == -1.0, "MissingDuration: absent 'duration' key defaults to -1.0");
+        Check(loaded.titles[0].duration == -1.0,
+              "MissingDuration: absent 'duration' key defaults to -1.0");
 }
 
 void TestMintedIdsUniqueAtScale()
@@ -649,7 +693,8 @@ void TestMintedIdsUniqueAtScale()
                  << R"(.lua", "duration": -1.0})";
     }
     std::ostringstream doc;
-    doc << R"({"version": 5, "data_sources": [)" << dsArr.str() << R"(], "titles": [)" << titleArr.str() << "]}";
+    doc << R"({"version": 5, "data_sources": [)" << dsArr.str() << R"(], "titles": [)"
+        << titleArr.str() << "]}";
     WriteFile(path, doc.str());
 
     AppConfig loaded = AppConfig::Load(path);
@@ -666,14 +711,16 @@ void TestMintedIdsUniqueAtScale()
         allIds.insert(te.id);
 
     Check(allIds.size() == (size_t)(2 * kCount),
-          "MintedIdsScale: all minted ids (data sources + titles combined) are pairwise unique, no collisions");
+          "MintedIdsScale: all minted ids (data sources + titles combined) are pairwise unique, no "
+          "collisions");
 
     bool everyBindingResolved = true;
     for (int i = 0; i < kCount; ++i) {
         if (loaded.titles[(size_t)i].dataSourceId != loaded.dataSources[(size_t)i].id)
             everyBindingResolved = false;
     }
-    Check(everyBindingResolved, "MintedIdsScale: every title's binding resolved to its matching data source's minted id");
+    Check(everyBindingResolved,
+          "MintedIdsScale: every title's binding resolved to its matching data source's minted id");
 }
 
 void TestV7ManualRoundTrip()
@@ -713,8 +760,10 @@ void TestV7ManualRoundTrip()
 
     Check(de.rows.size() == 2, "V7ManualRoundTrip: both rows preserved");
     if (de.rows.size() == 2) {
-        Check(de.rows[0] == std::vector<std::string>({"Alice", "/home/d/a.png"}), "V7ManualRoundTrip: rows[0] preserved");
-        Check(de.rows[1] == std::vector<std::string>({"Bob", ""}), "V7ManualRoundTrip: rows[1] (with an empty cell) preserved");
+        Check(de.rows[0] == std::vector<std::string>({"Alice", "/home/d/a.png"}),
+              "V7ManualRoundTrip: rows[0] preserved");
+        Check(de.rows[1] == std::vector<std::string>({"Bob", ""}),
+              "V7ManualRoundTrip: rows[1] (with an empty cell) preserved");
     }
 }
 
@@ -741,12 +790,18 @@ void TestV6ConfigReadsAsFileKind()
     if (loaded.dataSources.size() != 2)
         return;
 
-    Check(loaded.dataSources[0].kind == "file", "V6ReadsAsFileKind: entry[0] defaults to kind file");
-    Check(loaded.dataSources[0].id == "11111111-1111-4111-8111-111111111111", "V6ReadsAsFileKind: entry[0] id intact");
-    Check(loaded.dataSources[0].path == "/home/u/feedA.lua", "V6ReadsAsFileKind: entry[0] path intact");
-    Check(loaded.dataSources[1].kind == "file", "V6ReadsAsFileKind: entry[1] defaults to kind file");
-    Check(loaded.dataSources[1].id == "22222222-2222-4222-8222-222222222222", "V6ReadsAsFileKind: entry[1] id intact");
-    Check(loaded.dataSources[1].path == "/home/u/feedB.json", "V6ReadsAsFileKind: entry[1] path intact");
+    Check(loaded.dataSources[0].kind == "file",
+          "V6ReadsAsFileKind: entry[0] defaults to kind file");
+    Check(loaded.dataSources[0].id == "11111111-1111-4111-8111-111111111111",
+          "V6ReadsAsFileKind: entry[0] id intact");
+    Check(loaded.dataSources[0].path == "/home/u/feedA.lua",
+          "V6ReadsAsFileKind: entry[0] path intact");
+    Check(loaded.dataSources[1].kind == "file",
+          "V6ReadsAsFileKind: entry[1] defaults to kind file");
+    Check(loaded.dataSources[1].id == "22222222-2222-4222-8222-222222222222",
+          "V6ReadsAsFileKind: entry[1] id intact");
+    Check(loaded.dataSources[1].path == "/home/u/feedB.json",
+          "V6ReadsAsFileKind: entry[1] path intact");
 }
 
 void TestMixedFileAndManualRoundTrip()
@@ -782,12 +837,15 @@ void TestMixedFileAndManualRoundTrip()
         return;
 
     Check(loaded.dataSources[0].kind == "file", "MixedFileAndManual: source[0] kind preserved");
-    Check(loaded.dataSources[0].path == "/home/u/feed.lua", "MixedFileAndManual: source[0] path preserved");
+    Check(loaded.dataSources[0].path == "/home/u/feed.lua",
+          "MixedFileAndManual: source[0] path preserved");
     Check(loaded.dataSources[1].kind == "manual", "MixedFileAndManual: source[1] kind preserved");
     Check(loaded.dataSources[1].name == "Guests", "MixedFileAndManual: source[1] name preserved");
 
-    Check(loaded.titles[0].dataSourceId == fileSource.id, "MixedFileAndManual: title[0] bound to the file source");
-    Check(loaded.titles[1].dataSourceId == manualSource.id, "MixedFileAndManual: title[1] bound to the manual source");
+    Check(loaded.titles[0].dataSourceId == fileSource.id,
+          "MixedFileAndManual: title[0] bound to the file source");
+    Check(loaded.titles[1].dataSourceId == manualSource.id,
+          "MixedFileAndManual: title[1] bound to the manual source");
 
     // A second Save->Load round-trip must be a fixed point: ids, bindings and
     // the manual table all still intact.
@@ -795,15 +853,22 @@ void TestMixedFileAndManualRoundTrip()
     loaded.Save(resavedPath);
     AppConfig reloaded = AppConfig::Load(resavedPath);
 
-    Check(reloaded.dataSources.size() == 2, "MixedFileAndManual: both sources survive a second round-trip");
-    Check(reloaded.titles.size() == 2, "MixedFileAndManual: both titles survive a second round-trip");
+    Check(reloaded.dataSources.size() == 2,
+          "MixedFileAndManual: both sources survive a second round-trip");
+    Check(reloaded.titles.size() == 2,
+          "MixedFileAndManual: both titles survive a second round-trip");
     if (reloaded.dataSources.size() == 2 && reloaded.titles.size() == 2) {
-        Check(reloaded.dataSources[0].id == fileSource.id, "MixedFileAndManual: source[0] id stable across two round-trips");
-        Check(reloaded.dataSources[1].id == manualSource.id, "MixedFileAndManual: source[1] id stable across two round-trips");
-        Check(reloaded.dataSources[1].rows.size() == 1 && reloaded.dataSources[1].rows[0] == std::vector<std::string>({"Carol"}),
+        Check(reloaded.dataSources[0].id == fileSource.id,
+              "MixedFileAndManual: source[0] id stable across two round-trips");
+        Check(reloaded.dataSources[1].id == manualSource.id,
+              "MixedFileAndManual: source[1] id stable across two round-trips");
+        Check(reloaded.dataSources[1].rows.size() == 1 &&
+                  reloaded.dataSources[1].rows[0] == std::vector<std::string>({"Carol"}),
               "MixedFileAndManual: manual rows survive a second round-trip");
-        Check(reloaded.titles[0].dataSourceId == fileSource.id, "MixedFileAndManual: title[0] binding stable");
-        Check(reloaded.titles[1].dataSourceId == manualSource.id, "MixedFileAndManual: title[1] binding stable");
+        Check(reloaded.titles[0].dataSourceId == fileSource.id,
+              "MixedFileAndManual: title[0] binding stable");
+        Check(reloaded.titles[1].dataSourceId == manualSource.id,
+              "MixedFileAndManual: title[1] binding stable");
     }
 }
 
@@ -822,9 +887,9 @@ void TestManualSourceWithRaggedRows()
     manual.name = "Ragged";
     manual.columns = {{"a", "text"}, {"b", "text"}, {"c", "text"}};
     manual.rows = {
-        {"only-one"},                     // shorter than the column list
-        {"one", "two", "three", "four"},  // longer than the column list
-        {"x", "y", "z"},                  // exact match
+        {"only-one"},                    // shorter than the column list
+        {"one", "two", "three", "four"}, // longer than the column list
+        {"x", "y", "z"},                 // exact match
     };
     cfg.dataSources = {manual};
     cfg.Save(path);
@@ -840,13 +905,15 @@ void TestManualSourceWithRaggedRows()
     if (de.rows.size() != 3)
         return;
 
-    Check(de.rows[0] == std::vector<std::string>({"only-one"}), "ManualRaggedRows: short row kept short, not padded");
+    Check(de.rows[0] == std::vector<std::string>({"only-one"}),
+          "ManualRaggedRows: short row kept short, not padded");
     Check(de.rows[1] == std::vector<std::string>({"one", "two", "three", "four"}),
           "ManualRaggedRows: long row kept long, not truncated");
-    Check(de.rows[2] == std::vector<std::string>({"x", "y", "z"}), "ManualRaggedRows: exact-length row preserved");
+    Check(de.rows[2] == std::vector<std::string>({"x", "y", "z"}),
+          "ManualRaggedRows: exact-length row preserved");
 }
 
-}  // namespace
+} // namespace
 
 int main()
 {

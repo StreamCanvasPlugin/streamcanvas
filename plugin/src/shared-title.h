@@ -18,9 +18,9 @@ with this program; if not, see <https://www.gnu.org/licenses/>.
 
 #pragma once
 
-#include "engine/scene.h"
 #include "engine/data-pool.h"
 #include "engine/data-source.h"
+#include "engine/scene.h"
 #include "engine/title.h"
 #include <mutex>
 #include <string>
@@ -46,9 +46,9 @@ extern std::mutex g_scene_mutex;
 // (title-settings-dialog.h) can include this header without pulling in the
 // dock widget.
 struct TitleRow {
-    Title* title{nullptr};     // borrowed from g_scene; valid until RemoveTitle
-    std::string id;            // persisted uuid, == title->id
-    std::string path;          // .ogt path
-    std::string dataSourceId;  // pool source uuid; empty = unbound
-    double duration{-1.0};     // seconds; -1.0 = auto-hide disabled
+    Title* title{nullptr};    // borrowed from g_scene; valid until RemoveTitle
+    std::string id;           // persisted uuid, == title->id
+    std::string path;         // .ogt path
+    std::string dataSourceId; // pool source uuid; empty = unbound
+    double duration{-1.0};    // seconds; -1.0 = auto-hide disabled
 };

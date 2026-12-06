@@ -55,8 +55,8 @@ TitleSettingsDialog::TitleSettingsDialog(const QString& titleName, QWidget* pare
     auto* pickerRow = new QHBoxLayout();
     pickerRow->addWidget(new QLabel("Data Source:"));
     m_dataSourceCombo = new QComboBox();
-    connect(m_dataSourceCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
-            this, &TitleSettingsDialog::onDataSourceChanged);
+    connect(m_dataSourceCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+            &TitleSettingsDialog::onDataSourceChanged);
     pickerRow->addWidget(m_dataSourceCombo, 1);
 
     m_manualCreateBtn = makeIconButton(Icons16::Action_Plus, "New manual data source...");
@@ -85,7 +85,8 @@ TitleSettingsDialog::TitleSettingsDialog(const QString& titleName, QWidget* pare
 
     m_scriptErrorTimer = new QTimer(this);
     m_scriptErrorTimer->setInterval(250); // matches ScriptDataSource's default _poll_interval
-    connect(m_scriptErrorTimer, &QTimer::timeout, this, &TitleSettingsDialog::updateScriptErrorLabel);
+    connect(m_scriptErrorTimer, &QTimer::timeout, this,
+            &TitleSettingsDialog::updateScriptErrorLabel);
 
     m_recordTable = new QTableWidget(0, 0);
     m_recordTable->horizontalHeader()->setStretchLastSection(true);
@@ -93,8 +94,8 @@ TitleSettingsDialog::TitleSettingsDialog(const QString& titleName, QWidget* pare
     m_recordTable->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_recordTable->setSelectionMode(QAbstractItemView::SingleSelection);
     m_recordTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    connect(m_recordTable, &QTableWidget::itemSelectionChanged,
-            this, &TitleSettingsDialog::onSelectionChanged);
+    connect(m_recordTable, &QTableWidget::itemSelectionChanged, this,
+            &TitleSettingsDialog::onSelectionChanged);
     dsLayout->addWidget(m_recordTable, 1);
 
     tabs->addTab(dataSourceTab, "Data Source");
@@ -118,7 +119,8 @@ TitleSettingsDialog::TitleSettingsDialog(const QString& titleName, QWidget* pare
     durationLayout->addWidget(m_durationSpin);
     durationLayout->addStretch();
     connect(m_durationGroup, &QGroupBox::toggled, this, &TitleSettingsDialog::onDurationChanged);
-    connect(m_durationSpin, &QDoubleSpinBox::valueChanged, this, &TitleSettingsDialog::onDurationChanged);
+    connect(m_durationSpin, &QDoubleSpinBox::valueChanged, this,
+            &TitleSettingsDialog::onDurationChanged);
     settingsLayout->addWidget(m_durationGroup);
     settingsLayout->addStretch(1);
 
@@ -223,8 +225,8 @@ void TitleSettingsDialog::updateManualEditEnabled()
     // Same dynamic_cast-on-the-UI-thread precedent as updateScriptErrorLabel()
     // above: g_scene.Pool().Get() is the documented host-UI-only escape
     // hatch, safe without the scene lock since it never touches a Title.
-    bool enabled = m_row &&
-                   dynamic_cast<ManualDataSource*>(g_scene.Pool().Get(m_row->dataSourceId));
+    bool enabled =
+        m_row && dynamic_cast<ManualDataSource*>(g_scene.Pool().Get(m_row->dataSourceId));
     m_manualEditBtn->setEnabled(enabled);
 }
 
@@ -344,8 +346,8 @@ void TitleSettingsDialog::rebuildTable()
     m_recordTable->setHorizontalHeaderLabels(columns);
     m_recordTable->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
     if (!columns.isEmpty())
-        m_recordTable->horizontalHeader()->setSectionResizeMode(
-            columns.size() - 1, QHeaderView::Stretch);
+        m_recordTable->horizontalHeader()->setSectionResizeMode(columns.size() - 1,
+                                                                QHeaderView::Stretch);
 
     for (auto& rec : records) {
         int row = m_recordTable->rowCount();

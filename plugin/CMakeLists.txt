@@ -38,7 +38,7 @@ include(helpers)
 
 # Must come after include(defaults) so Qt6 is in CMAKE_PREFIX_PATH
 # (on macOS/Windows, defaults downloads the prebuilt OBS deps that contain Qt6)
-CPMAddPackage(
+cpmaddpackage(
     NAME qlementine-icons
     GITHUB_REPOSITORY oclero/qlementine-icons
     GIT_TAG master
@@ -63,12 +63,17 @@ find_package(obs-frontend-api REQUIRED)
 target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE OBS::obs-frontend-api)
 
 find_package(Qt6 COMPONENTS Widgets Core Svg Concurrent REQUIRED)
-target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE Qt6::Core Qt6::Widgets Qt6::Svg Qt6::Concurrent qlementine-icons)
+target_link_libraries(
+  ${CMAKE_PROJECT_NAME}
+  PRIVATE Qt6::Core Qt6::Widgets Qt6::Svg Qt6::Concurrent qlementine-icons
+)
 target_compile_options(
   ${CMAKE_PROJECT_NAME}
-  PRIVATE $<$<C_COMPILER_ID:Clang,AppleClang>:-Wno-quoted-include-in-framework-header -Wno-comma>
-          $<$<CXX_COMPILER_ID:MSVC>:/wd4100>
-          $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wno-unused-parameter>
+  PRIVATE
+    $<$<C_COMPILER_ID:Clang,AppleClang>:-Wno-quoted-include-in-framework-header
+    -Wno-comma>
+    $<$<CXX_COMPILER_ID:MSVC>:/wd4100>
+    $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wno-unused-parameter>
 )
 set_target_properties(
   ${CMAKE_PROJECT_NAME}
@@ -79,7 +84,9 @@ add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../engine engine)
 
 target_compile_features(${CMAKE_PROJECT_NAME} PRIVATE cxx_std_20)
 
-target_sources(${CMAKE_PROJECT_NAME} PRIVATE
+target_sources(
+  ${CMAKE_PROJECT_NAME}
+  PRIVATE
     src/plugin-main.cpp
     src/shared-title.cpp
     src/app-config.cpp
@@ -108,45 +115,38 @@ set_target_properties_plugin(${CMAKE_PROJECT_NAME} PROPERTIES OUTPUT_NAME ${CMAK
 # add_subdirectory(../engine) above regardless of the engine's own BUILD_TESTS --
 # reused here rather than fetched a second time.
 if(PLUGIN_BUILD_TESTS)
-    enable_testing()
+  enable_testing()
 
-    # ../engine/CMakeLists.txt already CPMAddPackage()s nlohmann_json, but as an
-    # IMPORTED (non-GLOBAL) target it's only visible inside that subdirectory
-    # scope, not here. Re-invoking CPMAddPackage with the same NAME/URL does
-    # not re-download (CPM caches by name in a CACHE INTERNAL var) -- it just
-    # hands back the already-populated source dir, which is wrapped in a
-    # target scoped to this directory instead.
-    CPMAddPackage(
+  # ../engine/CMakeLists.txt already CPMAddPackage()s nlohmann_json, but as an
+  # IMPORTED (non-GLOBAL) target it's only visible inside that subdirectory
+  # scope, not here. Re-invoking CPMAddPackage with the same NAME/URL does
+  # not re-download (CPM caches by name in a CACHE INTERNAL var) -- it just
+  # hands back the already-populated source dir, which is wrapped in a
+  # target scoped to this directory instead.
+  cpmaddpackage(
         NAME nlohmann_json
         URL https://github.com/nlohmann/json/releases/download/v3.12.0/include.zip
         DOWNLOAD_ONLY YES
-    )
-    add_library(plugin_test_json INTERFACE)
-    target_include_directories(plugin_test_json INTERFACE ${nlohmann_json_SOURCE_DIR}/include)
+  )
+  add_library(plugin_test_json INTERFACE)
+  target_include_directories(plugin_test_json INTERFACE ${nlohmann_json_SOURCE_DIR}/include)
 
-    # app-config.cpp now depends on uuid::GenerateV4() (engine/uuid.h); pull
-    # in engine/uuid.cpp directly rather than the full `engine` target, since
-    # this test lib deliberately stays OBS/Qt-free. uuid.cpp is verified
-    # stdlib-only (<array>, <cstdint>, <random>), so it doesn't drag in any
-    # of engine's own heavier dependencies (Lua, curl, etc).
-    add_library(plugin_testable STATIC
-        src/app-config.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/../engine/uuid.cpp
-    )
-    target_include_directories(plugin_testable PUBLIC
-        ${CMAKE_CURRENT_SOURCE_DIR}/src
-        ${CMAKE_CURRENT_SOURCE_DIR}/..
-    )
-    target_link_libraries(plugin_testable PUBLIC plugin_test_json)
-    target_compile_features(plugin_testable PUBLIC cxx_std_20)
+  # app-config.cpp now depends on uuid::GenerateV4() (engine/uuid.h); pull
+  # in engine/uuid.cpp directly rather than the full `engine` target, since
+  # this test lib deliberately stays OBS/Qt-free. uuid.cpp is verified
+  # stdlib-only (<array>, <cstdint>, <random>), so it doesn't drag in any
+  # of engine's own heavier dependencies (Lua, curl, etc).
+  add_library(plugin_testable STATIC src/app-config.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../engine/uuid.cpp)
+  target_include_directories(plugin_testable PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/..)
+  target_link_libraries(plugin_testable PUBLIC plugin_test_json)
+  target_compile_features(plugin_testable PUBLIC cxx_std_20)
 
-    function(add_plugin_test name)
-        add_executable(${name} tests/${name}.cpp)
-        target_link_libraries(${name} PRIVATE plugin_testable)
-        target_include_directories(${name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
-        add_test(NAME ${name} COMMAND ${name})
-    endfunction()
+  function(add_plugin_test name)
+    add_executable(${name} tests/${name}.cpp)
+    target_link_libraries(${name} PRIVATE plugin_testable)
+    target_include_directories(${name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+    add_test(NAME ${name} COMMAND ${name})
+  endfunction()
 
-    add_plugin_test(test_app_config)
+  add_plugin_test(test_app_config)
 endif()
-

@@ -71,7 +71,8 @@ ManualSourceDialog::ManualSourceDialog(QWidget* parent) : QDialog(parent)
     columnsLayout->addLayout(columnsHeader);
 
     connect(m_columnAddBtn, &QToolButton::clicked, this, &ManualSourceDialog::addColumn);
-    connect(m_columnRemoveBtn, &QToolButton::clicked, this, &ManualSourceDialog::removeSelectedColumn);
+    connect(m_columnRemoveBtn, &QToolButton::clicked, this,
+            &ManualSourceDialog::removeSelectedColumn);
     connect(m_columnUpBtn, &QToolButton::clicked, this, [this]() { moveSelectedColumn(-1); });
     connect(m_columnDownBtn, &QToolButton::clicked, this, [this]() { moveSelectedColumn(1); });
 
@@ -109,7 +110,8 @@ ManualSourceDialog::ManualSourceDialog(QWidget* parent) : QDialog(parent)
     recordsLayout->addLayout(recordsHeader);
 
     connect(m_recordAddBtn, &QToolButton::clicked, this, &ManualSourceDialog::addRecord);
-    connect(m_recordRemoveBtn, &QToolButton::clicked, this, &ManualSourceDialog::removeSelectedRecord);
+    connect(m_recordRemoveBtn, &QToolButton::clicked, this,
+            &ManualSourceDialog::removeSelectedRecord);
     connect(m_recordUpBtn, &QToolButton::clicked, this, [this]() { moveSelectedRecord(-1); });
     connect(m_recordDownBtn, &QToolButton::clicked, this, [this]() { moveSelectedRecord(1); });
 
@@ -122,8 +124,8 @@ ManualSourceDialog::ManualSourceDialog(QWidget* parent) : QDialog(parent)
     // one *is* the operator's data entry surface, so text cells are edited
     // in place.
     m_recordsTable->setEditTriggers(QAbstractItemView::DoubleClicked |
-                                     QAbstractItemView::SelectedClicked |
-                                     QAbstractItemView::EditKeyPressed);
+                                    QAbstractItemView::SelectedClicked |
+                                    QAbstractItemView::EditKeyPressed);
     // A single connection for the whole table rather than one per cell: the
     // signal hands us the item that actually changed, so row()/column() are
     // read fresh at fire time and can never go stale the way a captured
@@ -154,7 +156,7 @@ void ManualSourceDialog::setElementIds(const QStringList& textIds, const QString
 }
 
 void ManualSourceDialog::setTable(const QString& name, const QList<ManualColumnRow>& columns,
-                                   const QList<QStringList>& rows)
+                                  const QList<QStringList>& rows)
 {
     m_nameEdit->setText(name);
     m_columns = columns;
@@ -225,11 +227,12 @@ void ManualSourceDialog::rebuildColumnsTable()
         // from the widget at edit time via columnsRowOf() because Add/
         // Remove/Move rebuild every row's widgets, which would otherwise
         // leave a captured index pointing at the wrong row.
-        connect(nameCombo, &QComboBox::editTextChanged, this, [this, nameCombo](const QString& text) {
-            int r = columnsRowOf(nameCombo);
-            if (r >= 0)
-                onColumnNameEdited(r, text);
-        });
+        connect(nameCombo, &QComboBox::editTextChanged, this,
+                [this, nameCombo](const QString& text) {
+                    int r = columnsRowOf(nameCombo);
+                    if (r >= 0)
+                        onColumnNameEdited(r, text);
+                });
         m_columnsTable->setCellWidget(row, 0, nameCombo);
 
         auto* typeCombo = new QComboBox();
@@ -309,7 +312,8 @@ void ManualSourceDialog::onColumnNameEdited(int row, const QString& text)
         m_columns[row].image = true;
         auto* typeCombo = qobject_cast<QComboBox*>(m_columnsTable->cellWidget(row, 1));
         if (typeCombo) {
-            QSignalBlocker blocker(typeCombo); // reflect the model, don't re-enter as a manual change
+            QSignalBlocker blocker(
+                typeCombo); // reflect the model, don't re-enter as a manual change
             typeCombo->setCurrentIndex(1);
         }
         rebuildRecordsTable(); // this column's cells now render as image cells
@@ -380,9 +384,8 @@ void ManualSourceDialog::rebuildRecordsTable()
                 // captured position stale. onImageBrowse() re-derives the
                 // current (row, col) from this same container via
                 // recordsPositionOf() at click time.
-                connect(browseBtn, &QToolButton::clicked, this, [this, container]() {
-                    onImageBrowse(container);
-                });
+                connect(browseBtn, &QToolButton::clicked, this,
+                        [this, container]() { onImageBrowse(container); });
 
                 m_recordsTable->setCellWidget(row, col, container);
             } else {

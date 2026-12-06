@@ -19,8 +19,8 @@ with this program; if not, see <https://www.gnu.org/licenses/>.
 #pragma once
 
 #include <QDialog>
-#include <QList>
 #include <QLineEdit>
+#include <QList>
 #include <QPair>
 #include <QString>
 #include <QStringList>

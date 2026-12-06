@@ -26,9 +26,9 @@
 //   ./build-bench/stream-canvas-bench check  bench/golden
 // =============================================================================
 
-#include "scene.h"
-#include "graphic.h"
 #include "element.h"
+#include "graphic.h"
+#include "scene.h"
 
 #ifdef __APPLE__
 #include <cairo.h>
@@ -64,7 +64,10 @@ static double ms(clk::duration d)
 struct Stats {
     std::string name;
     std::vector<double> samples;
-    void add(double v) { samples.push_back(v); }
+    void add(double v)
+    {
+        samples.push_back(v);
+    }
     double pct(double p)
     {
         if (samples.empty())
@@ -145,8 +148,8 @@ static std::string many_elements_json(int n)
         j += ",\"w\":150,\"h\":130,\"corner_radius\":10";
         j += ",\"z_order\":" + std::to_string(zo);
         j += ",\"opacity\":" + std::to_string(op);
-        j += ",\"fill\":[" + std::to_string(r) + "," + std::to_string(g) + "," +
-             std::to_string(b) + ",1.0]";
+        j += ",\"fill\":[" + std::to_string(r) + "," + std::to_string(g) + "," + std::to_string(b) +
+             ",1.0]";
         if (i > 0 && i % 4 == 0) // ~1/4 masked -> stresses findIdx
             j += ",\"mask\":\"e" + std::to_string(i - 1) + "\"";
         if (i > 0 && i % 9 == 0) // a few children of e0 -> parent/child traversal
@@ -469,8 +472,8 @@ static int run_golden(const std::string& dir)
         std::string png = dir + "/" + sd.name + ".png";
         cairo_surface_write_to_png(surf, png.c_str());
         sums << sd.name << " " << std::hex << h << std::dec << "\n";
-        std::printf("golden %-18s hash=%016llx -> %s\n", sd.name.c_str(),
-                    (unsigned long long)h, png.c_str());
+        std::printf("golden %-18s hash=%016llx -> %s\n", sd.name.c_str(), (unsigned long long)h,
+                    png.c_str());
     }
     cairo_destroy(cr);
     cairo_surface_destroy(surf);
@@ -525,9 +528,9 @@ static void write_diff(const SceneDef& sd, cairo_surface_t* live, const std::str
             maxDelta = std::max(maxDelta, md);
             // Amplify: red where different (>1 = real, <=1 = PNG rounding noise).
             uint8_t v = md > 1 ? 255 : (md == 1 ? 80 : 0);
-            dr[x * 4 + 0] = 0;       // B
-            dr[x * 4 + 1] = 0;       // G
-            dr[x * 4 + 2] = v;       // R
+            dr[x * 4 + 0] = 0; // B
+            dr[x * 4 + 1] = 0; // G
+            dr[x * 4 + 2] = v; // R
             dr[x * 4 + 3] = v ? 255 : 0;
         }
     }
@@ -571,10 +574,11 @@ static int run_check(const std::string& dir)
             long diffPixels = -1;
             int maxDelta = -1;
             write_diff(sd, surf, dir, diffPixels, maxDelta);
-            std::printf("  %-18s MISMATCH  hash %016llx != %016llx  diffPixels=%ld maxChannelDelta=%d"
-                        "  (wrote %s.actual.png / %s.diff.png)\n",
-                        sd.name.c_str(), (unsigned long long)h, (unsigned long long)it->second,
-                        diffPixels, maxDelta, sd.name.c_str(), sd.name.c_str());
+            std::printf(
+                "  %-18s MISMATCH  hash %016llx != %016llx  diffPixels=%ld maxChannelDelta=%d"
+                "  (wrote %s.actual.png / %s.diff.png)\n",
+                sd.name.c_str(), (unsigned long long)h, (unsigned long long)it->second, diffPixels,
+                maxDelta, sd.name.c_str(), sd.name.c_str());
         }
     }
     cairo_destroy(cr);

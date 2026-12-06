@@ -38,8 +38,8 @@ inline std::filesystem::path MakeTempDir(const std::string& tag)
     std::ostringstream suffix;
     suffix << std::this_thread::get_id() << "-"
            << std::chrono::steady_clock::now().time_since_epoch().count();
-    auto dir = std::filesystem::temp_directory_path() /
-               ("obs-graphics-test-" + tag + "-" + suffix.str());
+    auto dir =
+        std::filesystem::temp_directory_path() / ("obs-graphics-test-" + tag + "-" + suffix.str());
     std::filesystem::create_directories(dir);
     return dir;
 }
@@ -50,4 +50,4 @@ inline void WriteFile(const std::filesystem::path& path, const std::string& cont
     f << content;
 }
 
-}  // namespace test_util
+} // namespace test_util

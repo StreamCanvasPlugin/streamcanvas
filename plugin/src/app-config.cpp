@@ -34,13 +34,13 @@ namespace {
 // Which one it is gets resolved by the migration step below, once we know
 // the schema flavor -- so this struct just carries the raw string through.
 struct RawTitle {
-    std::string id;             // may be empty (v3/v4/v5, or a hand-edited v6 file)
+    std::string id; // may be empty (v3/v4/v5, or a hand-edited v6 file)
     std::string path;
-    std::string dataSourceRaw;  // a path pre-v6, an id at v6
+    std::string dataSourceRaw; // a path pre-v6, an id at v6
     double duration{-1.0};
 };
 
-}  // namespace
+} // namespace
 
 AppConfig AppConfig::Load(const std::string& configPath)
 {
@@ -132,8 +132,9 @@ AppConfig AppConfig::Load(const std::string& configPath)
         for (auto& rt : rawTitles) {
             if (rt.dataSourceRaw.empty())
                 continue;
-            bool present = std::any_of(cfg.dataSources.begin(), cfg.dataSources.end(),
-                                       [&](const DataSourceEntry& de) { return de.path == rt.dataSourceRaw; });
+            bool present =
+                std::any_of(cfg.dataSources.begin(), cfg.dataSources.end(),
+                            [&](const DataSourceEntry& de) { return de.path == rt.dataSourceRaw; });
             if (!present)
                 cfg.dataSources.push_back({"", rt.dataSourceRaw});
         }
@@ -171,7 +172,7 @@ AppConfig AppConfig::Load(const std::string& configPath)
     bool isV6 = true;
     if (!cfg.dataSources.empty()) {
         isV6 = std::any_of(cfg.dataSources.begin(), cfg.dataSources.end(),
-                            [](const DataSourceEntry& de) { return !de.id.empty(); });
+                           [](const DataSourceEntry& de) { return !de.id.empty(); });
     } else if (hadTopLevelDataSources) {
         isV6 = j.value("version", 6) >= 6;
     }

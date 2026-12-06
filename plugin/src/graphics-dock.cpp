@@ -33,14 +33,14 @@ with this program; if not, see <https://www.gnu.org/licenses/>.
 // those macros and collide. Including Qt first means the native intrinsics are
 // already declared when simde runs, so simde skips the aliases entirely.
 #include <QFileDialog>
-#include <QHeaderView>
 #include <QHBoxLayout>
+#include <QHeaderView>
 #include <QMessageBox>
 #include <QProcess>
 #include <QPushButton>
-#include <QtConcurrent>
 #include <QToolButton>
 #include <QVBoxLayout>
+#include <QtConcurrent>
 
 #include <obs-frontend-api.h>
 #include <obs-module.h>
@@ -48,13 +48,17 @@ with this program; if not, see <https://www.gnu.org/licenses/>.
 #include <algorithm>
 #include <filesystem>
 
-static const char* kStyleIn    = "QPushButton { background-color: #28752a; color: white; font-weight: bold; }";
-static const char* kStyleOut   = "QPushButton { background-color: #b42218; color: white; font-weight: bold; }";
-static const char* kStyleTimed = "QPushButton { background-color: #1a5fb4; color: white; font-weight: bold; }";
+static const char* kStyleIn =
+    "QPushButton { background-color: #28752a; color: white; font-weight: bold; }";
+static const char* kStyleOut =
+    "QPushButton { background-color: #b42218; color: white; font-weight: bold; }";
+static const char* kStyleTimed =
+    "QPushButton { background-color: #1a5fb4; color: white; font-weight: bold; }";
 // Disabling a button doesn't grey it while a stylesheet is setting an explicit
 // background — the sheet wins over the disabled palette — so the fetching look
 // needs its own colours rather than just setEnabled(false).
-static const char* kStyleLoading = "QPushButton { background-color: #4a4a4a; color: #bdbdbd; font-weight: bold; }";
+static const char* kStyleLoading =
+    "QPushButton { background-color: #4a4a4a; color: #bdbdbd; font-weight: bold; }";
 
 namespace {
 
@@ -63,8 +67,8 @@ std::string sanitizeForPath(const std::string& name)
 {
     std::string out = name;
     for (char& c : out) {
-        if (c == '/' || c == '\\' || c == ':' || c == '*' || c == '?' || c == '"' ||
-            c == '<' || c == '>' || c == '|' || static_cast<unsigned char>(c) < 0x20)
+        if (c == '/' || c == '\\' || c == ':' || c == '*' || c == '?' || c == '"' || c == '<' ||
+            c == '>' || c == '|' || static_cast<unsigned char>(c) < 0x20)
             c = '_';
     }
     return out.empty() ? std::string("default") : out;
@@ -87,7 +91,8 @@ std::unique_ptr<IDataSource> makeDataSource(const std::string& path)
 // returns nullptr (having already reported) instead of throwing, so callers
 // read as a plain guard. `verb` is lowercase and used in both the title and
 // the body ("load" / "reload").
-std::unique_ptr<IDataSource> tryMakeDataSource(QWidget* parent, const std::string& path, const QString& verb)
+std::unique_ptr<IDataSource> tryMakeDataSource(QWidget* parent, const std::string& path,
+                                               const QString& verb)
 {
     QString title = QString("Failed to %1 Data Source").arg(verb[0].toUpper() + verb.mid(1));
     try {
@@ -109,8 +114,8 @@ ManualDataSource::Table manualTableFromEntry(const DataSourceEntry& entry)
     table.name = entry.name;
     for (auto& col : entry.columns) {
         ManualDataSource::ColumnType type = (col.type == "image")
-                                                 ? ManualDataSource::ColumnType::Image
-                                                 : ManualDataSource::ColumnType::Text;
+                                                ? ManualDataSource::ColumnType::Image
+                                                : ManualDataSource::ColumnType::Text;
         table.columns.push_back({col.name, type});
     }
     // A v7 config keeps ragged rows verbatim (a row may be shorter or longer
@@ -166,7 +171,7 @@ DataSourceHealth checkDataSourceHealth(const IDataSource* src)
 
     if (auto* script = dynamic_cast<const ScriptDataSource*>(src); script && script->LoadFailed())
         return {true, QString("Script failed to load:\n%1")
-                           .arg(QString::fromStdString(script->GetLoadError()))};
+                          .arg(QString::fromStdString(script->GetLoadError()))};
 
     return {false, {}};
 }
@@ -181,7 +186,8 @@ void reportLoadDiagnostic(QWidget* parent, const Title& title, bool allowModal)
     switch (diag.severity) {
     case Title::LoadDiagnostic::Severity::Warning:
         if (allowModal)
-            QMessageBox::warning(parent, "Title Schema Warning", QString::fromStdString(diag.message));
+            QMessageBox::warning(parent, "Title Schema Warning",
+                                 QString::fromStdString(diag.message));
         else
             obs_log(LOG_WARNING, "%s", diag.message.c_str());
         break;
@@ -238,7 +244,8 @@ GraphicsDockWidget::GraphicsDockWidget(QWidget* parent, std::string configDir)
     // TitleSettingsDialog::m_scriptErrorTimer's own cadence.
     m_brokenStateTimer = new QTimer(this);
     m_brokenStateTimer->setInterval(250);
-    connect(m_brokenStateTimer, &QTimer::timeout, this, &GraphicsDockWidget::refreshAllRowBrokenStates);
+    connect(m_brokenStateTimer, &QTimer::timeout, this,
+            &GraphicsDockWidget::refreshAllRowBrokenStates);
     m_brokenStateTimer->start();
 
     // Title table: two columns — Title name | Actions
@@ -359,25 +366,31 @@ void GraphicsDockWidget::registerTriggerCallbacks(TitleRow* rowPtr)
     // instance (and with it, the global tick callback that's the only caller
     // of Scene::Tick) before it destroys this dock, never the reverse.
     rowPtr->title->onTriggerIn.push_back([this, rowPtr](size_t, double) {
-        QMetaObject::invokeMethod(this, [this, rowPtr]() {
-            int r = rowIndexFor(rowPtr);
-            if (r >= 0)
-                applyRowState(r, true);
-        }, Qt::QueuedConnection);
+        QMetaObject::invokeMethod(
+            this,
+            [this, rowPtr]() {
+                int r = rowIndexFor(rowPtr);
+                if (r >= 0)
+                    applyRowState(r, true);
+            },
+            Qt::QueuedConnection);
     });
     rowPtr->title->onTriggerOut.push_back([this, rowPtr]() {
-        QMetaObject::invokeMethod(this, [this, rowPtr]() {
-            int r = rowIndexFor(rowPtr);
-            if (r >= 0)
-                applyRowState(r, false);
-        }, Qt::QueuedConnection);
+        QMetaObject::invokeMethod(
+            this,
+            [this, rowPtr]() {
+                int r = rowIndexFor(rowPtr);
+                if (r >= 0)
+                    applyRowState(r, false);
+            },
+            Qt::QueuedConnection);
     });
 }
 
 int GraphicsDockWidget::rowIndexFor(TitleRow* rowPtr) const
 {
     auto it = std::find_if(m_rows.begin(), m_rows.end(),
-        [rowPtr](const auto& r) { return r.get() == rowPtr; });
+                           [rowPtr](const auto& r) { return r.get() == rowPtr; });
     if (it == m_rows.end())
         return -1;
     return static_cast<int>(it - m_rows.begin());
@@ -491,8 +504,7 @@ void GraphicsDockWidget::onAddTitleClicked()
                               QString("Could not load title:\n%1").arg(e.what()));
         return;
     } catch (...) {
-        QMessageBox::critical(this, "Failed to Load Title",
-                              "Could not load title: unknown error.");
+        QMessageBox::critical(this, "Failed to Load Title", "Could not load title: unknown error.");
         return;
     }
 
@@ -584,25 +596,27 @@ void GraphicsDockWidget::onToggle(int row)
     // widget, so there is nothing here to wait on or collect.
     (void)QtConcurrent::run([this, rowPtr, dsId, recIdx]() {
         std::vector<Record> records = g_scene.Pool().DataBlocking(dsId); // no scene lock held
-        QMetaObject::invokeMethod(this, [this, rowPtr, dsId, recIdx,
-                                         records = std::move(records)]() mutable {
-            int r = rowIndexFor(rowPtr);
-            if (r < 0)
-                return; // row removed while the fetch was in flight
-            m_rowWidgets[r].fetching = false;
-            refreshRowBrokenState(r); // re-applies enabled/style now that fetching is done
+        QMetaObject::invokeMethod(
+            this,
+            [this, rowPtr, dsId, recIdx, records = std::move(records)]() mutable {
+                int r = rowIndexFor(rowPtr);
+                if (r < 0)
+                    return; // row removed while the fetch was in flight
+                m_rowWidgets[r].fetching = false;
+                refreshRowBrokenState(r); // re-applies enabled/style now that fetching is done
 
-            // The row may have been pointed at a different source while the
-            // fetch was in flight — showing the old source's records would be
-            // wrong. Take the new source's cache instead: it may be up to one
-            // poll interval stale, but reading it can't block, and the title
-            // catches up on its next Tick once Visible.
-            if (rowPtr->dataSourceId != dsId)
-                records = g_scene.Pool().Data(rowPtr->dataSourceId);
+                // The row may have been pointed at a different source while the
+                // fetch was in flight — showing the old source's records would be
+                // wrong. Take the new source's cache instead: it may be up to one
+                // poll interval stale, but reading it can't block, and the title
+                // catches up on its next Tick once Visible.
+                if (rowPtr->dataSourceId != dsId)
+                    records = g_scene.Pool().Data(rowPtr->dataSourceId);
 
-            std::lock_guard<std::mutex> lock(g_scene_mutex);
-            rowPtr->title->TriggerIn(recIdx, rowPtr->duration, records);
-        }, Qt::QueuedConnection);
+                std::lock_guard<std::mutex> lock(g_scene_mutex);
+                rowPtr->title->TriggerIn(recIdx, rowPtr->duration, records);
+            },
+            Qt::QueuedConnection);
     });
 }
 
@@ -617,24 +631,23 @@ void GraphicsDockWidget::onDataSource(int row)
         rw.settingsDialog = new TitleSettingsDialog(name, this);
         rw.settingsDialog->setRow(m_rows[row].get());
         TitleRow* rowPtr = m_rows[row].get();
-        connect(rw.settingsDialog, &TitleSettingsDialog::configChanged,
-                this, [this, rowPtr]() {
-                    saveConfig();
-                    int r = rowIndexFor(rowPtr);
-                    if (r >= 0)
-                        refreshRowBrokenState(r);
-                });
+        connect(rw.settingsDialog, &TitleSettingsDialog::configChanged, this, [this, rowPtr]() {
+            saveConfig();
+            int r = rowIndexFor(rowPtr);
+            if (r >= 0)
+                refreshRowBrokenState(r);
+        });
 
         // rowPtr, not the captured `row` index — a row can be removed and
         // others shift while this dialog stays open, exactly as for
         // configChanged above.
-        connect(rw.settingsDialog, &TitleSettingsDialog::manualSourceCreateRequested,
-                this, [this, rowPtr]() {
+        connect(rw.settingsDialog, &TitleSettingsDialog::manualSourceCreateRequested, this,
+                [this, rowPtr]() {
                     if (rowIndexFor(rowPtr) >= 0)
                         onManualDataSourceRequest(rowPtr, QString());
                 });
-        connect(rw.settingsDialog, &TitleSettingsDialog::manualSourceEditRequested,
-                this, [this, rowPtr](const QString& id) {
+        connect(rw.settingsDialog, &TitleSettingsDialog::manualSourceEditRequested, this,
+                [this, rowPtr](const QString& id) {
                     if (rowIndexFor(rowPtr) >= 0)
                         onManualDataSourceRequest(rowPtr, id);
                 });
@@ -682,7 +695,7 @@ void GraphicsDockWidget::onManualDataSourceRequest(TitleRow* rowPtr, const QStri
         dlgName = QString::fromStdString(table.name);
         for (auto& col : table.columns)
             dlgColumns.push_back({QString::fromStdString(col.name),
-                                   col.type == ManualDataSource::ColumnType::Image});
+                                  col.type == ManualDataSource::ColumnType::Image});
         // ManualSourceDialog::setTable() requires rows already rectangular
         // against columns; a config- or engine-side Table can be ragged (a
         // row shorter or longer than the column list), so pad/truncate every
@@ -691,7 +704,7 @@ void GraphicsDockWidget::onManualDataSourceRequest(TitleRow* rowPtr, const QStri
             QStringList qrow;
             for (int c = 0; c < dlgColumns.size(); ++c) {
                 qrow << (static_cast<size_t>(c) < row.size() ? QString::fromStdString(row[c])
-                                                              : QString());
+                                                             : QString());
             }
             dlgRows.push_back(qrow);
         }
@@ -721,8 +734,8 @@ void GraphicsDockWidget::onManualDataSourceRequest(TitleRow* rowPtr, const QStri
     table.name = dialog.tableName().toStdString();
     for (auto& col : dialog.columns()) {
         table.columns.push_back({col.name.toStdString(), col.image
-                                                               ? ManualDataSource::ColumnType::Image
-                                                               : ManualDataSource::ColumnType::Text});
+                                                             ? ManualDataSource::ColumnType::Image
+                                                             : ManualDataSource::ColumnType::Text});
     }
     for (auto& qrow : dialog.rows()) {
         std::vector<std::string> row;
@@ -827,10 +840,8 @@ void GraphicsDockWidget::onRemoveTitle(int row)
         return;
 
     QString name = rowDisplayName(m_rows[row].get());
-    auto answer = QMessageBox::question(
-        this, "Remove Title",
-        QString("Remove \"%1\"?").arg(name),
-        QMessageBox::Yes | QMessageBox::Cancel);
+    auto answer = QMessageBox::question(this, "Remove Title", QString("Remove \"%1\"?").arg(name),
+                                        QMessageBox::Yes | QMessageBox::Cancel);
     if (answer != QMessageBox::Yes)
         return;
 
@@ -1039,8 +1050,7 @@ void GraphicsDockWidget::loadConfig()
 
 void GraphicsDockWidget::updateOpenEditorEnabled()
 {
-    bool enabled = !m_settings.editorPath.empty() &&
-                   std::filesystem::exists(m_settings.editorPath);
+    bool enabled = !m_settings.editorPath.empty() && std::filesystem::exists(m_settings.editorPath);
     m_openEditorBtn->setEnabled(enabled);
 }
 
@@ -1090,91 +1100,97 @@ void GraphicsDockWidget::onAppSettingsClicked()
 {
     if (!m_settingsDialog) {
         m_settingsDialog = new SettingsDialog(this);
-        connect(m_settingsDialog, &SettingsDialog::editorPathChanged, this, [this](const QString& path) {
-            m_settings.editorPath = path.toStdString();
-            m_settings.Save(m_settingsPath);
-            updateOpenEditorEnabled();
-        });
+        connect(m_settingsDialog, &SettingsDialog::editorPathChanged, this,
+                [this](const QString& path) {
+                    m_settings.editorPath = path.toStdString();
+                    m_settings.Save(m_settingsPath);
+                    updateOpenEditorEnabled();
+                });
 
-        connect(m_settingsDialog, &SettingsDialog::dataSourceAddRequested, this, [this](const QString& path) {
-            std::string pathStr = path.toStdString();
-            auto ds = tryMakeDataSource(this, pathStr, "load");
-            if (!ds)
-                return;
+        connect(m_settingsDialog, &SettingsDialog::dataSourceAddRequested, this,
+                [this](const QString& path) {
+                    std::string pathStr = path.toStdString();
+                    auto ds = tryMakeDataSource(this, pathStr, "load");
+                    if (!ds)
+                        return;
 
-            g_scene.Pool().Add(std::move(ds)); // the source's id self-generates
-            saveConfig();
-            refreshDataSourceUi();
-        });
+                    g_scene.Pool().Add(std::move(ds)); // the source's id self-generates
+                    saveConfig();
+                    refreshDataSourceUi();
+                });
 
-        connect(m_settingsDialog, &SettingsDialog::dataSourceReloadRequested, this, [this](const QString& id) {
-            std::string idStr = id.toStdString();
-            auto* existing = g_scene.Pool().Get(idStr);
-            if (!existing)
-                return; // removed from under us; nothing to reload
+        connect(m_settingsDialog, &SettingsDialog::dataSourceReloadRequested, this,
+                [this](const QString& id) {
+                    std::string idStr = id.toStdString();
+                    auto* existing = g_scene.Pool().Get(idStr);
+                    if (!existing)
+                        return; // removed from under us; nothing to reload
 
-            auto ds = tryMakeDataSource(this, existing->GetFilePath(), "reload");
-            if (!ds)
-                return;
+                    auto ds = tryMakeDataSource(this, existing->GetFilePath(), "reload");
+                    if (!ds)
+                        return;
 
-            // Add() over an existing id replaces the source in place, so
-            // every title's dataSourceId keeps resolving to it — there is no
-            // separate re-bind step any more. Titles pick the new cache up
-            // on their next DataIfChanged: the fresh source's cache version
-            // restarts at 1, and DataIfChanged compares versions for
-            // inequality (not ordering), so it always reads as changed.
-            ds->SetId(idStr);
-            g_scene.Pool().Add(std::move(ds));
-            refreshDataSourceUi();
-        });
+                    // Add() over an existing id replaces the source in place, so
+                    // every title's dataSourceId keeps resolving to it — there is no
+                    // separate re-bind step any more. Titles pick the new cache up
+                    // on their next DataIfChanged: the fresh source's cache version
+                    // restarts at 1, and DataIfChanged compares versions for
+                    // inequality (not ordering), so it always reads as changed.
+                    ds->SetId(idStr);
+                    g_scene.Pool().Add(std::move(ds));
+                    refreshDataSourceUi();
+                });
 
-        connect(m_settingsDialog, &SettingsDialog::dataSourceRemoveRequested, this, [this](const QString& id) {
-            std::string idStr = id.toStdString();
+        connect(m_settingsDialog, &SettingsDialog::dataSourceRemoveRequested, this,
+                [this](const QString& id) {
+                    std::string idStr = id.toStdString();
 
-            // BoundTitleNames is gone; build the "Used by:" list ourselves by
-            // scanning m_rows, reading each matching Title's name under the
-            // scene lock (falling back to the file stem when the .ogt has no
-            // name of its own).
-            QStringList names;
-            {
-                std::lock_guard<std::mutex> lock(g_scene_mutex);
-                for (auto& row : m_rows) {
-                    if (row->dataSourceId != idStr)
-                        continue;
-                    std::string titleName = row->title ? row->title->name : std::string();
-                    if (!titleName.empty())
-                        names << QString::fromStdString(titleName);
-                    else
-                        names << displayNameForPath(QString::fromStdString(row->path), "Title");
-                }
-            }
+                    // BoundTitleNames is gone; build the "Used by:" list ourselves by
+                    // scanning m_rows, reading each matching Title's name under the
+                    // scene lock (falling back to the file stem when the .ogt has no
+                    // name of its own).
+                    QStringList names;
+                    {
+                        std::lock_guard<std::mutex> lock(g_scene_mutex);
+                        for (auto& row : m_rows) {
+                            if (row->dataSourceId != idStr)
+                                continue;
+                            std::string titleName = row->title ? row->title->name : std::string();
+                            if (!titleName.empty())
+                                names << QString::fromStdString(titleName);
+                            else
+                                names << displayNameForPath(QString::fromStdString(row->path),
+                                                            "Title");
+                        }
+                    }
 
-            QString detail = names.isEmpty() ? QString("No titles currently use this data source.")
-                                              : QString("Used by: %1").arg(names.join(", "));
+                    QString detail = names.isEmpty()
+                                         ? QString("No titles currently use this data source.")
+                                         : QString("Used by: %1").arg(names.join(", "));
 
-            auto answer = QMessageBox::question(
-                this, "Remove Data Source",
-                QString("Remove this data source?\n\n%1").arg(detail),
-                QMessageBox::Yes | QMessageBox::Cancel);
-            if (answer != QMessageBox::Yes)
-                return;
+                    auto answer =
+                        QMessageBox::question(this, "Remove Data Source",
+                                              QString("Remove this data source?\n\n%1").arg(detail),
+                                              QMessageBox::Yes | QMessageBox::Cancel);
+                    if (answer != QMessageBox::Yes)
+                        return;
 
-            g_scene.Pool().Remove(idStr);
+                    g_scene.Pool().Remove(idStr);
 
-            {
-                std::lock_guard<std::mutex> lock(g_scene_mutex);
-                for (auto& row : m_rows) {
-                    if (row->dataSourceId != idStr)
-                        continue;
-                    row->dataSourceId.clear();
-                    if (row->title)
-                        row->title->dataSourceId.clear();
-                }
-            }
+                    {
+                        std::lock_guard<std::mutex> lock(g_scene_mutex);
+                        for (auto& row : m_rows) {
+                            if (row->dataSourceId != idStr)
+                                continue;
+                            row->dataSourceId.clear();
+                            if (row->title)
+                                row->title->dataSourceId.clear();
+                        }
+                    }
 
-            saveConfig();
-            refreshDataSourceUi();
-        });
+                    saveConfig();
+                    refreshDataSourceUi();
+                });
     }
 
     m_settingsDialog->setEditorPath(QString::fromStdString(m_settings.editorPath));

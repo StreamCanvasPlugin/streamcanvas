@@ -29,12 +29,14 @@ with this program; if not, see <https://www.gnu.org/licenses/>.
 // the dialog does no I/O, so it cannot tell a live source from one whose file
 // has been deleted or unmounted.
 struct DataSourceRow {
-    QString id;            // pool key (a uuid, IDataSource::GetId())
-    QString path;          // full path; display-only, not the pool key. Empty for a source with no file (e.g. manual).
-    QString name;          // display name: GetDisplayName(), or a path-derived fallback
-    bool reloadable{true}; // false for a source with no file behind it — reloading it is meaningless
-    bool broken{false};    // file gone, or (for a script) failed to load/parse
-    QString brokenReason;  // tooltip text explaining why; empty when !broken
+    QString id;   // pool key (a uuid, IDataSource::GetId())
+    QString path; // full path; display-only, not the pool key. Empty for a source with no file
+                  // (e.g. manual).
+    QString name; // display name: GetDisplayName(), or a path-derived fallback
+    bool reloadable{
+        true};            // false for a source with no file behind it — reloading it is meaningless
+    bool broken{false};   // file gone, or (for a script) failed to load/parse
+    QString brokenReason; // tooltip text explaining why; empty when !broken
 };
 
 // App-level (not per-title) settings dialog: editor path plus the shared
@@ -50,7 +52,7 @@ public:
 
 signals:
     void editorPathChanged(const QString& path);
-    void dataSourceAddRequested(const QString& path);       // a not-yet-registered source has no id
+    void dataSourceAddRequested(const QString& path); // a not-yet-registered source has no id
     void dataSourceReloadRequested(const QString& id);
     void dataSourceRemoveRequested(const QString& id);
 

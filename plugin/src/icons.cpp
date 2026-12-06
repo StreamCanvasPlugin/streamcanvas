@@ -43,7 +43,10 @@ public:
         return tinted(size, mode);
     }
 
-    QIconEngine* clone() const override { return new PaletteIconEngine(m_path); }
+    QIconEngine* clone() const override
+    {
+        return new PaletteIconEngine(m_path);
+    }
 
 private:
     QPixmap tinted(const QSize& size, QIcon::Mode mode) const
