@@ -24,7 +24,7 @@ runs:
       uses: ./.github/actions/check-changes
       id: checks
       with:
-        checkGlob: "'*.cmake' '*CMakeLists.txt'"
+        checkGlob: "'plugin/*.cmake' 'plugin/*CMakeLists.txt'"
         diffFilter: 'ACM'
 
     - name: Install Dependencies 🛍️
@@ -55,5 +55,5 @@ runs:
 
         print ::group::Run gersemi
         local -a changes=(${(s:,:)CHANGED_FILES//[\[\]\'\"]/})
-        ./build-aux/run-gersemi --fail-${{ inputs.failCondition }} --check ${changes}
+        ./plugin/build-aux/run-gersemi --fail-${{ inputs.failCondition }} --check ${changes}
         print ::endgroup::

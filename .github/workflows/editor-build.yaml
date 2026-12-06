@@ -1,4 +1,4 @@
-name: Build Project
+name: Editor Build
 
 on:
   workflow_call:
@@ -42,10 +42,11 @@ jobs:
     defaults:
       run:
         shell: bash
+        working-directory: editor
     steps:
       - uses: actions/checkout@v4
         with:
-          submodules: recursive
+          fetch-depth: 0
 
       - name: Install Dependencies 📦
         run: |
@@ -95,14 +96,14 @@ jobs:
             --plugin qt \
             --output appimage
 
-          mv "StreamCanvas_Editor"*.AppImage editor-${{ github.ref_name }}-linux-x86_64.AppImage
+          mv "StreamCanvas_Editor"*.AppImage ${{ github.ref_name }}-linux-x86_64.AppImage
 
       - name: Upload Artifacts 📡
         if: fromJSON(needs.check-event.outputs.package)
         uses: actions/upload-artifact@v4
         with:
           name: editor-linux-x86_64-${{ needs.check-event.outputs.commitHash }}
-          path: editor-${{ github.ref_name }}-linux-x86_64.AppImage
+          path: editor/${{ github.ref_name }}-linux-x86_64.AppImage
 
   build-macos:
     name: Build (macOS) 🍏
@@ -111,10 +112,11 @@ jobs:
     defaults:
       run:
         shell: zsh --no-rcs --errexit --pipefail {0}
+        working-directory: editor
     steps:
       - uses: actions/checkout@v4
         with:
-          submodules: recursive
+          fetch-depth: 0
 
       - name: Install Dependencies 📦
         run: brew install cairo pango lua pkgconf ninja
@@ -140,14 +142,14 @@ jobs:
           : 'Package (DMG) 📀'
           if (( ${+RUNNER_DEBUG} )) setopt XTRACE
           macdeployqt build/editor.app -dmg
-          mv build/editor.dmg editor-${{ github.ref_name }}-macos.dmg
+          mv build/editor.dmg ${{ github.ref_name }}-macos.dmg
 
       - name: Upload Artifacts 📡
         if: fromJSON(needs.check-event.outputs.package)
         uses: actions/upload-artifact@v4
         with:
           name: editor-macos-${{ needs.check-event.outputs.commitHash }}
-          path: editor-${{ github.ref_name }}-macos.dmg
+          path: editor/${{ github.ref_name }}-macos.dmg
 
   build-windows:
     name: Build (Windows) 🪟
@@ -156,10 +158,11 @@ jobs:
     defaults:
       run:
         shell: pwsh
+        working-directory: editor
     steps:
       - uses: actions/checkout@v4
         with:
-          submodules: recursive
+          fetch-depth: 0
 
       - name: Install pkg-config
         run: choco install pkgconfiglite -y
@@ -175,8 +178,8 @@ jobs:
       - name: Cache vcpkg packages
         uses: actions/cache@v4
         with:
-          path: build/vcpkg_installed
-          key: vcpkg-installed-x64-windows-${{ hashFiles('vcpkg.json') }}
+          path: editor/build/vcpkg_installed
+          key: vcpkg-installed-x64-windows-${{ hashFiles('editor/vcpkg.json') }}
           restore-keys: vcpkg-installed-x64-windows-
 
       - name: Configure
@@ -211,11 +214,11 @@ jobs:
           }
 
           Compress-Archive -Path $stagingDir `
-            -DestinationPath "editor-${{ github.ref_name }}-windows-x64.zip"
+            -DestinationPath "${{ github.ref_name }}-windows-x64.zip"
 
       - name: Upload Artifacts 📡
         if: fromJSON(needs.check-event.outputs.package)
         uses: actions/upload-artifact@v4
         with:
           name: editor-windows-x64-${{ needs.check-event.outputs.commitHash }}
-          path: editor-${{ github.ref_name }}-windows-x64.zip
+          path: editor/${{ github.ref_name }}-windows-x64.zip

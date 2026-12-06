@@ -25,7 +25,7 @@ project(stream-canvas VERSION ${_git_tag_version})
 # JSON load/save): no OBS, no Qt. Default OFF so it never affects the normal
 # plugin build; see the gated block at the bottom of this file.
 #
-# Deliberately NOT named BUILD_TESTS: engine/CMakeLists.txt already declares its
+# Deliberately NOT named BUILD_TESTS: ../engine/CMakeLists.txt already declares its
 # own option by that name, and CMake options are process-wide cache variables, so
 # a shared name would make -D<opt>=ON here silently also build the engine's suite
 # (pulling in SDL3/curl/OpenSSL). The two are independent — set both if you want
@@ -75,7 +75,7 @@ set_target_properties(
   PROPERTIES AUTOMOC ON AUTOUIC ON AUTORCC ON
 )
 
-add_subdirectory(engine)
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../engine engine)
 
 target_compile_features(${CMAKE_PROJECT_NAME} PRIVATE cxx_std_20)
 
@@ -105,12 +105,12 @@ set_target_properties_plugin(${CMAKE_PROJECT_NAME} PROPERTIES OUTPUT_NAME ${CMAK
 # engine/tests/: plain assert-style console binaries whose main() returns 0
 # on success / 1 on failure, registered with ctest.
 # `nlohmann_json` already exists as an INTERFACE target from
-# add_subdirectory(engine) above regardless of the engine's own BUILD_TESTS --
+# add_subdirectory(../engine) above regardless of the engine's own BUILD_TESTS --
 # reused here rather than fetched a second time.
 if(PLUGIN_BUILD_TESTS)
     enable_testing()
 
-    # engine/CMakeLists.txt already CPMAddPackage()s nlohmann_json, but as an
+    # ../engine/CMakeLists.txt already CPMAddPackage()s nlohmann_json, but as an
     # IMPORTED (non-GLOBAL) target it's only visible inside that subdirectory
     # scope, not here. Re-invoking CPMAddPackage with the same NAME/URL does
     # not re-download (CPM caches by name in a CACHE INTERNAL var) -- it just
@@ -131,11 +131,11 @@ if(PLUGIN_BUILD_TESTS)
     # of engine's own heavier dependencies (Lua, curl, etc).
     add_library(plugin_testable STATIC
         src/app-config.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/engine/uuid.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/../engine/uuid.cpp
     )
     target_include_directories(plugin_testable PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/src
-        ${CMAKE_CURRENT_SOURCE_DIR}
+        ${CMAKE_CURRENT_SOURCE_DIR}/..
     )
     target_link_libraries(plugin_testable PUBLIC plugin_test_json)
     target_compile_features(plugin_testable PUBLIC cxx_std_20)

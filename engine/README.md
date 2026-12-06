@@ -47,16 +47,12 @@ cmake --build build -j$(nproc)
 
 Produces `build/libengine.a`.
 
-## Using as a submodule
+## Using from the plugin or editor
 
-```bash
-git submodule add <url> engine
-```
-
-In your `CMakeLists.txt`:
+`plugin/` and `editor/` add the engine from the repository root:
 
 ```cmake
-add_subdirectory(engine)
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../engine engine)
 target_link_libraries(your-target PRIVATE engine)
 ```
 

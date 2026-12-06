@@ -4,8 +4,9 @@ Standalone Qt6 desktop app for authoring animated broadcast graphics scenes. Sav
 
 ## Build
 
+Run from `editor/` (the engine is at `../engine`, added with `add_subdirectory`):
+
 ```bash
-git submodule update --init   # populate engine/
 cmake -B build -DCMAKE_BUILD_TYPE=Debug
 cmake --build build -j$(nproc)
 ./build/stream-canvas-editor
@@ -17,9 +18,9 @@ Qt Creator uses `build/Desktop-Debug` kit preset. QtAwesome is fetched by CPM at
 
 Register both `.h` and `.cpp` in the `PROJECT_SOURCES` list in `CMakeLists.txt`. Qt's AUTOMOC handles moc generation automatically.
 
-## Engine submodule
+## Engine
 
-Engine is at `engine/` (submodule: obs-graphics-engine). Include as:
+Engine is at `../engine/` in this repository (not a submodule). Include as:
 
 ```cpp
 #include "engine/title.h"
@@ -27,7 +28,7 @@ Engine is at `engine/` (submodule: obs-graphics-engine). Include as:
 // etc.
 ```
 
-See `engine/CLAUDE.md` for full engine type reference.
+See `../engine/CLAUDE.md` for full engine type reference.
 
 ## Architecture
 

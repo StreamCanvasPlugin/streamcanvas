@@ -1,0 +1,9 @@
+# Build trees and local tool state at the repository root.
+# plugin/, engine/ and editor/ each keep their own .gitignore.
+/build*/
+/.cache/
+/compile_commands.json
+/.vscode/
+/.claude/
+/TASK.md
+/bin/

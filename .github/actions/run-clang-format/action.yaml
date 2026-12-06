@@ -24,7 +24,7 @@ runs:
       uses: ./.github/actions/check-changes
       id: checks
       with:
-        checkGlob: "'*.c' '*.h' '*.cpp' '*.hpp' '*.m' '*.mm'"
+        checkGlob: "'plugin/*.c' 'plugin/*.h' 'plugin/*.cpp' 'plugin/*.hpp' 'plugin/*.m' 'plugin/*.mm'"
         diffFilter: 'ACM'
 
     - name: Install Dependencies 🛍️
@@ -56,5 +56,5 @@ runs:
 
         print ::group::Run clang-format-19
         local -a changes=(${(s:,:)CHANGED_FILES//[\[\]\'\"]/})
-        ./build-aux/run-clang-format --fail-${{ inputs.failCondition }} --check ${changes}
+        ./plugin/build-aux/run-clang-format --fail-${{ inputs.failCondition }} --check ${changes}
         print ::endgroup::

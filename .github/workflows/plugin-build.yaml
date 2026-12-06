@@ -1,4 +1,4 @@
-name: Build Project
+name: Plugin Build
 on:
   workflow_call:
     outputs:
@@ -62,8 +62,8 @@ jobs:
           done
           echo "commitHash=${GITHUB_SHA:0:9}" >> $GITHUB_OUTPUT
 
-          plugin_name="$(grep 'name' buildspec.json | sed -E -e 's/^.+"name":[^"]+"(.+)",?$/\1/g')"
-          plugin_display_name="$(grep 'displayName' buildspec.json | sed -E -e 's/^.+"displayName":[^"]+"(.+)",?$/\1/g' || echo "")"
+          plugin_name="$(grep 'name' plugin/buildspec.json | sed -E -e 's/^.+"name":[^"]+"(.+)",?$/\1/g')"
+          plugin_display_name="$(grep 'displayName' plugin/buildspec.json | sed -E -e 's/^.+"displayName":[^"]+"(.+)",?$/\1/g' || echo "")"
 
           if [[ "${plugin_display_name}" ]]; then
             echo "pluginName=${plugin_display_name}" >> $GITHUB_OUTPUT
@@ -81,7 +81,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          submodules: recursive
           fetch-depth: 0
 
       - name: Set Up Environment 🔧
@@ -106,8 +105,8 @@ jobs:
 
           local product_name
           local product_version
-          product_name="$(jq -r '.name' buildspec.json)"
-          product_version="$(git describe --tags --match '[0-9]*.[0-9]*.[0-9]*' --abbrev=0 2>/dev/null || jq -r '.version' buildspec.json)"
+          product_name="$(jq -r '.name' plugin/buildspec.json)"
+          product_version="$(git describe --tags --match '[0-9]*.[0-9]*.[0-9]*' --abbrev=0 2>/dev/null || jq -r '.version' plugin/buildspec.json)"
 
           print "pluginName=${product_name}" >> $GITHUB_OUTPUT
           print "pluginVersion=${product_version}" >> $GITHUB_OUTPUT
@@ -115,7 +114,7 @@ jobs:
       - uses: actions/cache/restore@v4
         id: ccache-cache
         with:
-          path: ${{ github.workspace }}/.ccache
+          path: ${{ github.workspace }}/plugin/.ccache
           key: ${{ runner.os }}-ccache-${{ needs.check-event.outputs.config }}
           restore-keys: |
             ${{ runner.os }}-ccache-
@@ -137,6 +136,7 @@ jobs:
       - name: Build Plugin 🧱
         uses: ./.github/actions/build-plugin
         with:
+          workingDirectory: ${{ github.workspace }}/plugin
           target: macos-universal
           config: ${{ needs.check-event.outputs.config }}
           codesign: ${{ fromJSON(needs.check-event.outputs.codesign) }}
@@ -145,6 +145,7 @@ jobs:
       - name: Package Plugin 📀
         uses: ./.github/actions/package-plugin
         with:
+          workingDirectory: ${{ github.workspace }}/plugin
           target: macos-universal
           config: ${{ needs.check-event.outputs.config }}
           package: ${{ fromJSON(needs.check-event.outputs.package) }}
@@ -160,19 +161,19 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.setup.outputs.pluginName }}-${{ steps.setup.outputs.pluginVersion }}-macos-universal-${{ needs.check-event.outputs.commitHash }}
-          path: ${{ github.workspace }}/release/${{ steps.setup.outputs.pluginName }}-${{ steps.setup.outputs.pluginVersion }}-macos-universal.*
+          path: ${{ github.workspace }}/plugin/release/${{ steps.setup.outputs.pluginName }}-${{ steps.setup.outputs.pluginVersion }}-macos-universal.*
 
       - name: Upload Debug Symbol Artifacts 🪲
         uses: actions/upload-artifact@v4
         if: ${{ needs.check-event.outputs.config == 'Release' }}
         with:
           name: ${{ steps.setup.outputs.pluginName }}-${{ steps.setup.outputs.pluginVersion }}-macos-universal-${{ needs.check-event.outputs.commitHash }}-dSYMs
-          path: ${{ github.workspace }}/release/${{ steps.setup.outputs.pluginName }}-${{ steps.setup.outputs.pluginVersion }}-macos-universal-dSYMs.*
+          path: ${{ github.workspace }}/plugin/release/${{ steps.setup.outputs.pluginName }}-${{ steps.setup.outputs.pluginVersion }}-macos-universal-dSYMs.*
 
       - uses: actions/cache/save@v4
         if: github.event_name != 'pull_request' && steps.ccache-cache.outputs.cache-hit != 'true'
         with:
-          path: ${{ github.workspace }}/.ccache
+          path: ${{ github.workspace }}/plugin/.ccache
           key: ${{ runner.os }}-ccache-${{ needs.check-event.outputs.config }}
 
   ubuntu-build:
@@ -188,7 +189,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          submodules: recursive
           fetch-depth: 0
 
       - name: Set Up Environment 🔧
@@ -197,8 +197,8 @@ jobs:
           : Set Up Environment 🔧
           if [[ "${RUNNER_DEBUG}" ]]; then set -x; fi
 
-          product_name="$(jq -r '.name' buildspec.json)"
-          product_version="$(git describe --tags --match '[0-9]*.[0-9]*.[0-9]*' --abbrev=0 2>/dev/null || jq -r '.version' buildspec.json)"
+          product_name="$(jq -r '.name' plugin/buildspec.json)"
+          product_version="$(git describe --tags --match '[0-9]*.[0-9]*.[0-9]*' --abbrev=0 2>/dev/null || jq -r '.version' plugin/buildspec.json)"
 
           echo "pluginName=${product_name}" >> $GITHUB_OUTPUT
           echo "pluginVersion=${product_version}" >> $GITHUB_OUTPUT
@@ -206,7 +206,7 @@ jobs:
       - uses: actions/cache/restore@v4
         id: ccache-cache
         with:
-          path: ${{ github.workspace }}/.ccache
+          path: ${{ github.workspace }}/plugin/.ccache
           key: ${{ runner.os }}-${{ matrix.os }}-ccache-x86_64-${{ needs.check-event.outputs.config }}
           restore-keys: |
             ${{ runner.os }}-${{ matrix.os }}-ccache-x86_64-
@@ -214,12 +214,14 @@ jobs:
       - name: Build Plugin 🧱
         uses: ./.github/actions/build-plugin
         with:
+          workingDirectory: ${{ github.workspace }}/plugin
           target: x86_64
           config: ${{ needs.check-event.outputs.config }}
 
       - name: Package Plugin 📀
         uses: ./.github/actions/package-plugin
         with:
+          workingDirectory: ${{ github.workspace }}/plugin
           target: x86_64
           config: ${{ needs.check-event.outputs.config }}
           package: ${{ fromJSON(needs.check-event.outputs.package) }}
@@ -228,25 +230,25 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.setup.outputs.pluginName }}-${{ steps.setup.outputs.pluginVersion }}-${{ matrix.os }}-sources-${{ needs.check-event.outputs.commitHash }}
-          path: ${{ github.workspace }}/release/${{ steps.setup.outputs.pluginName }}-${{ steps.setup.outputs.pluginVersion }}-source.*
+          path: ${{ github.workspace }}/plugin/release/${{ steps.setup.outputs.pluginName }}-${{ steps.setup.outputs.pluginVersion }}-source.*
 
       - name: Upload Artifacts 📡
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.setup.outputs.pluginName }}-${{ steps.setup.outputs.pluginVersion }}-${{ matrix.os }}-x86_64-${{ needs.check-event.outputs.commitHash }}
-          path: ${{ github.workspace }}/release/${{ steps.setup.outputs.pluginName }}-${{ steps.setup.outputs.pluginVersion }}-x86_64*.*
+          path: ${{ github.workspace }}/plugin/release/${{ steps.setup.outputs.pluginName }}-${{ steps.setup.outputs.pluginVersion }}-x86_64*.*
 
       - name: Upload debug symbol artifacts 🪲
         uses: actions/upload-artifact@v4
         if: ${{ fromJSON(needs.check-event.outputs.package) }}
         with:
           name: ${{ steps.setup.outputs.pluginName }}-${{ steps.setup.outputs.pluginVersion }}-${{ matrix.os }}-x86_64-${{ needs.check-event.outputs.commitHash }}-dbgsym
-          path: ${{ github.workspace }}/release/${{ steps.setup.outputs.pluginName }}-${{ steps.setup.outputs.pluginVersion }}-x86_64*-dbgsym.ddeb
+          path: ${{ github.workspace }}/plugin/release/${{ steps.setup.outputs.pluginName }}-${{ steps.setup.outputs.pluginVersion }}-x86_64*-dbgsym.ddeb
 
       - uses: actions/cache/save@v4
         if: github.event_name != 'pull_request' && steps.ccache-cache.outputs.cache-hit != 'true'
         with:
-          path: ${{ github.workspace }}/.ccache
+          path: ${{ github.workspace }}/plugin/.ccache
           key: ${{ runner.os }}-${{ matrix.os }}-ccache-x86_64-${{ needs.check-event.outputs.config }}
 
   windows-build:
@@ -259,7 +261,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          submodules: recursive
           fetch-depth: 0
 
       - name: Set Up Environment 🔧
@@ -270,7 +271,7 @@ jobs:
             Set-PSDebug -Trace 1
           }
 
-          $BuildSpec = Get-Content -Path buildspec.json -Raw | ConvertFrom-Json
+          $BuildSpec = Get-Content -Path plugin/buildspec.json -Raw | ConvertFrom-Json
           $ProductName = $BuildSpec.name
           $ProductVersion = (git describe --tags --match "[0-9]*.[0-9]*.[0-9]*" --abbrev=0 2>$null)
           if (-not $ProductVersion) { $ProductVersion = $BuildSpec.version }
@@ -284,26 +285,28 @@ jobs:
       - name: Cache OBS dependencies
         uses: actions/cache@v4
         with:
-          path: .deps
-          key: obs-deps-windows-x64-${{ hashFiles('buildspec.json') }}
+          path: plugin/.deps
+          key: obs-deps-windows-x64-${{ hashFiles('plugin/buildspec.json') }}
           restore-keys: obs-deps-windows-x64-
 
       - name: Cache vcpkg packages
         uses: actions/cache@v4
         with:
-          path: build_x64/vcpkg_installed
-          key: vcpkg-x64-windows-${{ hashFiles('vcpkg.json') }}
+          path: plugin/build_x64/vcpkg_installed
+          key: vcpkg-x64-windows-${{ hashFiles('plugin/vcpkg.json') }}
           restore-keys: vcpkg-x64-windows-
 
       - name: Build Plugin 🧱
         uses: ./.github/actions/build-plugin
         with:
+          workingDirectory: ${{ github.workspace }}/plugin
           target: x64
           config: ${{ needs.check-event.outputs.config }}
 
       - name: Package Plugin 📀
         uses: ./.github/actions/package-plugin
         with:
+          workingDirectory: ${{ github.workspace }}/plugin
           target: x64
           config: ${{ needs.check-event.outputs.config }}
           package: ${{ fromJSON(needs.check-event.outputs.package) }}
@@ -312,4 +315,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.setup.outputs.pluginName }}-${{ steps.setup.outputs.pluginVersion }}-windows-x64-${{ needs.check-event.outputs.commitHash }}
-          path: ${{ github.workspace }}/release/${{ steps.setup.outputs.pluginName }}-${{ steps.setup.outputs.pluginVersion }}-windows-x64*.*
+          path: ${{ github.workspace }}/plugin/release/${{ steps.setup.outputs.pluginName }}-${{ steps.setup.outputs.pluginVersion }}-windows-x64*.*

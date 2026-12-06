@@ -1,9 +1,15 @@
-name: Build (macOS)
+name: Engine Build (macOS)
 
 on:
   push:
     branches: [main, master]
+    paths: ['engine/**', '.github/workflows/engine-*']
   pull_request:
+    paths: ['engine/**', '.github/workflows/engine-*']
+
+defaults:
+  run:
+    working-directory: engine
 
 jobs:
   build-macos:

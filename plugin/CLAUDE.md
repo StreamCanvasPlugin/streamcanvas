@@ -4,8 +4,9 @@ OBS Studio plugin that exposes a "Graphics Source" which renders the process-glo
 
 ## Build
 
+Run from `plugin/` (the engine is at `../engine`, added with `add_subdirectory`):
+
 ```bash
-git submodule update --init   # populate engine/
 cmake -B build -DCMAKE_BUILD_TYPE=Debug
 cmake --build build -j$(nproc)
 ```
@@ -36,9 +37,9 @@ cmake --install build_linux_dev   # installs into ~/.config/obs-studio/plugins/s
 - `ui-util.h/cpp` — Qt presentation helpers shared by the dock and both dialogs (`makeIconButton`, `displayNameForPath`); no pool access, no I/O
 - `icons.h/cpp` — themed icon lookup for dock/dialog buttons
 
-## Engine submodule
+## Engine
 
-The engine is at `engine/` (submodule: obs-graphics-engine). Include engine headers as:
+The engine is at `../engine/` in this repository (not a submodule). Include engine headers as:
 
 ```cpp
 #include "engine/scene.h"
@@ -48,7 +49,7 @@ The engine is at `engine/` (submodule: obs-graphics-engine). Include engine head
 // etc.
 ```
 
-Do not add engine headers to `src/` — they live in the submodule.
+Do not add engine headers to `src/` — they live in `../engine/`.
 
 ## Key patterns
 

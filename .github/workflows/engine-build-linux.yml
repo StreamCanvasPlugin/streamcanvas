@@ -1,9 +1,15 @@
-name: Build (Linux)
+name: Engine Build (Linux)
 
 on:
   push:
     branches: [main, master]
+    paths: ['engine/**', '.github/workflows/engine-*']
   pull_request:
+    paths: ['engine/**', '.github/workflows/engine-*']
+
+defaults:
+  run:
+    working-directory: engine
 
 jobs:
   build-ubuntu:

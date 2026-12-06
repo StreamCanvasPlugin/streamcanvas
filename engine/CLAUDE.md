@@ -302,7 +302,7 @@ end
 
 ## Include path for consumers
 
-The CMakeLists exports `${CMAKE_CURRENT_SOURCE_DIR}/..` as the PUBLIC include directory. When this repo is a submodule at `engine/`, consumers include as:
+The CMakeLists exports `${CMAKE_CURRENT_SOURCE_DIR}/..` as the PUBLIC include directory. The engine lives at `engine/` in the StreamCanvas monorepo, so consumers (`plugin/`, `editor/`) include as:
 
 ```cpp
 #include "engine/title.h"

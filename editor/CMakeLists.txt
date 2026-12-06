@@ -13,7 +13,7 @@ find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS Widgets Svg)
 find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Widgets Svg)
 
 set(ENABLE_LUA_SCRIPTING OFF CACHE BOOL "Disable Lua scripting in editor build" FORCE)
-add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/engine engine)
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../engine engine)
 
 set(PROJECT_SOURCES
         main.cpp
@@ -106,16 +106,18 @@ if (nlohmann_json_ADDED)
   target_include_directories(nlohmann_json INTERFACE ${nlohmann_json_SOURCE_DIR}/include)
 endif()
 
-# Resolve app version from the latest git tag; fall back to project version.
+# Resolve app version from the latest editor-* git tag (editor-1.3.0 -> 1.3.0);
+# fall back to project version. Bare tags belong to the plugin.
 find_package(Git QUIET)
 if(GIT_FOUND)
     execute_process(
-        COMMAND ${GIT_EXECUTABLE} describe --tags --abbrev=0
+        COMMAND ${GIT_EXECUTABLE} describe --tags --match "editor-*" --abbrev=0
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
         OUTPUT_VARIABLE APP_GIT_TAG
         OUTPUT_STRIP_TRAILING_WHITESPACE
         ERROR_QUIET
     )
+    string(REGEX REPLACE "^editor-" "" APP_GIT_TAG "${APP_GIT_TAG}")
 endif()
 if(NOT APP_GIT_TAG OR APP_GIT_TAG STREQUAL "")
     set(APP_GIT_TAG "${PROJECT_VERSION}")

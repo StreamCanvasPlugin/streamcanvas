@@ -1,18 +1,19 @@
 # StreamCanvas Editor
 
-Standalone Qt6 desktop application for authoring animated broadcast graphics scenes. Scenes are saved as JSON and loaded by the [StreamCanvas](https://github.com/OBS-Graphics/obs-graphics) OBS plugin at runtime.
+Standalone Qt6 desktop application for authoring animated broadcast graphics scenes. Scenes are saved as JSON and loaded by the [StreamCanvas](../plugin) OBS plugin at runtime.
 
 ## Dependencies
 
 - Qt6 (Widgets)
-- Cairo + Pango (via the engine submodule)
-- Lua 5.x (via the engine submodule)
+- Cairo + Pango (via `../engine`)
+- Lua 5.x (via `../engine`)
 - CMake 3.16+
 
 ## Building
 
+Run from `editor/`:
+
 ```bash
-git submodule update --init   # populate engine/
 cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j$(nproc)
 ./build/stream-canvas-editor
@@ -40,14 +41,13 @@ src/              (repo root)
     animationeditor.*     In/out animation picker
     sceneproperties.*     Scene name and resolution
     widgets/              Reusable custom widgets (canvas, color, gradient, tree)
-engine/           Submodule: streamcanvas-engine
 data/             Demo scenes and data sources
 ```
 
-## Related repos
+## Related folders
 
-- [StreamCanvas Engine](https://github.com/OBS-Graphics/obs-graphics-engine) — rendering engine (submodule)
-- [StreamCanvas](https://github.com/OBS-Graphics/obs-graphics) — OBS plugin that loads scenes produced by this editor
+- [`../engine`](../engine) — rendering engine
+- [`../plugin`](../plugin) — OBS plugin that loads scenes produced by this editor
 
 ## AI disclosure
 
