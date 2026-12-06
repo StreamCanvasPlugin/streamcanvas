@@ -46,6 +46,9 @@ function Package {
     $BuildSpec = Get-Content -Path ${BuildSpecFile} -Raw | ConvertFrom-Json
     $ProductName = $BuildSpec.name
     $ProductVersion = $BuildSpec.version
+    # Release version comes from the git tag; buildspec.json's version is a fallback.
+    $GitVersion = (git -C "${ProjectRoot}" describe --tags --match "[0-9]*.[0-9]*.[0-9]*" --abbrev=0 2>$null)
+    if ($GitVersion) { $ProductVersion = $GitVersion }
 
     $OutputName = "${ProductName}-${ProductVersion}-windows-${Target}"
 

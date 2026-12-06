@@ -74,25 +74,14 @@ jobs:
           wget -q https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage
           chmod +x linuxdeploy-x86_64.AppImage linuxdeploy-plugin-qt-x86_64.AppImage
 
+          # cmake --install also installs the desktop entry and icons
+          # (packaging/stream-canvas-editor.desktop, resources/icons/app.*).
           DESTDIR=AppDir cmake --install build --prefix /usr
-
-          mkdir -p AppDir/usr/share/applications AppDir/usr/share/icons/hicolor/256x256/apps
-          cat > AppDir/usr/share/applications/editor.desktop << 'DESKTOP'
-          [Desktop Entry]
-          Name=StreamCanvas Editor
-          Exec=editor
-          Icon=editor
-          Type=Application
-          Categories=Graphics;AudioVideo;
-          DESKTOP
-
-          convert -size 256x256 xc:'#1a1a2e' \
-            -fill '#e94560' -draw 'rectangle 64,64 192,192' \
-            AppDir/usr/share/icons/hicolor/256x256/apps/editor.png
 
           QMAKE=$(which qmake6 2>/dev/null || which qmake) \
           ./linuxdeploy-x86_64.AppImage \
             --appdir AppDir \
+            --desktop-file AppDir/usr/share/applications/stream-canvas-editor.desktop \
             --plugin qt \
             --output appimage
 
@@ -141,8 +130,8 @@ jobs:
         run: |
           : 'Package (DMG) 📀'
           if (( ${+RUNNER_DEBUG} )) setopt XTRACE
-          macdeployqt build/editor.app -dmg
-          mv build/editor.dmg ${{ github.ref_name }}-macos.dmg
+          macdeployqt build/stream-canvas-editor.app -dmg
+          mv build/stream-canvas-editor.dmg ${{ github.ref_name }}-macos.dmg
 
       - name: Upload Artifacts 📡
         if: fromJSON(needs.check-event.outputs.package)
@@ -205,8 +194,8 @@ jobs:
           $stagingDir = "editor-windows-stage"
           New-Item -ItemType Directory -Path $stagingDir
 
-          Copy-Item "build\${{ needs.check-event.outputs.config }}\editor.exe" $stagingDir\
-          windeployqt --release --no-translations --no-system-d3d-compiler "$stagingDir\editor.exe"
+          Copy-Item "build\${{ needs.check-event.outputs.config }}\stream-canvas-editor.exe" $stagingDir\
+          windeployqt --release --no-translations --no-system-d3d-compiler "$stagingDir\stream-canvas-editor.exe"
 
           $vcpkgBin = "build\vcpkg_installed\x64-windows\bin"
           if (Test-Path $vcpkgBin) {
