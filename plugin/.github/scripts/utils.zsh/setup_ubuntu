@@ -67,6 +67,8 @@ if (( ! (${skips[(Ie)all]} + ${skips[(Ie)deps]}) )) {
   sudo apt-get install ${apt_args} \
     libcairo2-dev \
     libpango1.0-dev \
-    liblua5.4-dev
+    liblua5.4-dev \
+    libminizip-dev \
+    libssl-dev
   log_group
 }

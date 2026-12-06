@@ -2,6 +2,8 @@
   "dependencies": [
     "cairo",
     "pango",
-    "harfbuzz"
+    "harfbuzz",
+    "minizip",
+    "openssl"
   ]
 }
