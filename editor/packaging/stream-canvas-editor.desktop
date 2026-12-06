@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=StreamCanvas Editor
+GenericName=Broadcast Graphics Editor
+Comment=Author animated broadcast graphics scenes for OBS
+Exec=stream-canvas-editor
+Icon=stream-canvas-editor
+Categories=Graphics;AudioVideo;
+Keywords=OBS;broadcast;graphics;overlay;scene;
+StartupWMClass=stream-canvas-editor
