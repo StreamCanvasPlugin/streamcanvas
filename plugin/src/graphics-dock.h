@@ -128,7 +128,7 @@ private:
     // ManualDataSource and rebinds rowPtr to it (create) or overwrites the
     // existing one's table (edit).
     void onManualDataSourceRequest(TitleRow* rowPtr, const QString& id);
-    // Serves both pen buttons (title dialog and Data Sources tab). Opens the
+    // Serves both edit buttons (title dialog and Data Sources tab). Opens the
     // table editor for a ManualDataSource and the properties dialog for a
     // ScriptDataSource. `rowPtr` is nullptr from the Data Sources tab.
     void editDataSource(TitleRow* rowPtr, const QString& id);

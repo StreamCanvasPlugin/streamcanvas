@@ -258,7 +258,7 @@ GraphicsDockWidget::GraphicsDockWidget(QWidget* parent, std::string configDir)
     m_table->setHorizontalHeaderLabels({"Title", ""});
     m_table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
     m_table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Fixed);
-    m_table->horizontalHeader()->resizeSection(1, 130);
+    m_table->horizontalHeader()->resizeSection(1, 136);
     m_table->verticalHeader()->setVisible(false);
     m_table->verticalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
     m_table->setSelectionMode(QAbstractItemView::NoSelection);

@@ -67,7 +67,7 @@ TitleSettingsDialog::TitleSettingsDialog(const QString& titleName, QWidget* pare
 
     // Only meaningful for a custom data source or a script with properties —
     // updateEditButton() keeps this in sync with what the combo is pointed at.
-    m_editBtn = makeIconButton(Icons16::Misc_Pen, "Edit custom data...");
+    m_editBtn = makeIconButton(Icons16::Misc_ItemsList, "Edit custom data...");
     m_editBtn->setEnabled(false);
     connect(m_editBtn, &QToolButton::clicked, this, [this]() {
         if (m_row)

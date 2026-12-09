@@ -27,7 +27,7 @@ QToolButton* makeIconButton(Icons16 id, const QString& tooltip)
     btn->setIcon(themedIcon(id));
     btn->setIconSize(QSize(16, 16));
     btn->setAutoRaise(true);
-    btn->setFixedWidth(28);
+    // No fixed width: OBS themes add padding and margins, which would shrink the icon.
     btn->setToolTip(tooltip);
     return btn;
 }

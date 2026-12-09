@@ -53,6 +53,7 @@ private:
     {
         QSvgRenderer renderer{QString(m_path)};
         QSize target = size.isEmpty() ? renderer.defaultSize() : size;
+        renderer.setAspectRatioMode(Qt::KeepAspectRatio);
         QPixmap px(target);
         px.fill(Qt::transparent);
         QPainter p(&px);
