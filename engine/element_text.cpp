@@ -5,9 +5,54 @@
 
 #include <algorithm>
 
+bool TextElement::ParseMarkup(const std::string& markup, std::string& plain, PangoAttrList** attrs)
+{
+    if (attrs) *attrs = nullptr;
+
+    GError* err = nullptr;
+    char* parsedText = nullptr;
+    PangoAttrList* all = nullptr;
+    if (!pango_parse_markup(markup.c_str(), -1, 0, attrs ? &all : nullptr, &parsedText, nullptr, &err)) {
+        g_error_free(err);
+        plain = markup;
+        return false;
+    }
+    plain = parsedText;
+    g_free(parsedText);
+
+    if (attrs) {
+        auto supported = [](PangoAttribute* a, gpointer) -> gboolean {
+            switch (a->klass->type) {
+            case PANGO_ATTR_WEIGHT:
+            case PANGO_ATTR_STYLE:
+            case PANGO_ATTR_UNDERLINE:
+            case PANGO_ATTR_STRIKETHROUGH:
+            case PANGO_ATTR_FOREGROUND:
+            case PANGO_ATTR_FOREGROUND_ALPHA:
+                return TRUE;
+            default:
+                return FALSE;
+            }
+        };
+        // Returns the matching attributes in a new list, or NULL when none match.
+        *attrs = pango_attr_list_filter(all, supported, nullptr);
+        if (!*attrs) *attrs = pango_attr_list_new();
+        pango_attr_list_unref(all);
+    }
+    return true;
+}
+
 PangoLayout* TextElement::BuildLayout(cairo_t* ctx, double& ox, double& oy) const
 {
     std::string textXf = text;
+    PangoAttrList* attrs = nullptr;
+    if (richText) {
+        ParseMarkup(text, textXf, &attrs);
+    }
+    if (!attrs) attrs = pango_attr_list_new();
+
+    // The transform below must keep the byte length of every character, because
+    // the markup attribute positions are byte offsets into this string.
     switch (textStyle.transform) {
     case TextTransform::Lowercase:
         std::transform(textXf.begin(), textXf.end(), textXf.begin(), ::tolower);
@@ -27,13 +72,13 @@ PangoLayout* TextElement::BuildLayout(cairo_t* ctx, double& ox, double& oy) cons
         break;
     }
 
-    PangoAttrList* attrs = pango_attr_list_new();
+    // Inserted before the markup attributes, so markup wins over the base style.
     if (font.isUnderline)
-        pango_attr_list_insert(attrs, pango_attr_underline_new(PANGO_UNDERLINE_SINGLE));
+        pango_attr_list_insert_before(attrs, pango_attr_underline_new(PANGO_UNDERLINE_SINGLE));
     if (font.isStrikethrough)
-        pango_attr_list_insert(attrs, pango_attr_strikethrough_new(TRUE));
+        pango_attr_list_insert_before(attrs, pango_attr_strikethrough_new(TRUE));
     if (textStyle.letterSpacing != 0.0f)
-        pango_attr_list_insert(attrs,
+        pango_attr_list_insert_before(attrs,
             pango_attr_letter_spacing_new(static_cast<int>(textStyle.letterSpacing * PANGO_SCALE)));
 
     PangoLayout* layout = pango_cairo_create_layout(ctx);

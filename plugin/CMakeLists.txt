@@ -104,6 +104,8 @@ target_sources(
     src/title-settings-dialog.cpp
     src/manual-source-dialog.h
     src/manual-source-dialog.cpp
+    src/script-properties-dialog.h
+    src/script-properties-dialog.cpp
     src/graphics-dock.cpp
     src/graphics-source.cpp
     src/icons.cpp

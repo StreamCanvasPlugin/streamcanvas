@@ -3,9 +3,12 @@
 
 #include "script.h"
 
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <iostream>
 #include <optional>
+#include <set>
 
 #include "lua_http.h"
 #include "lua_json.h"
@@ -42,10 +45,180 @@ std::optional<std::string> TitleIdFromLua(const sol::object& title)
             return std::nullopt;
     }
 }
+
+// ── _properties parsing ─────────────────────────────────────────────────
+// Every error is a sol::error naming the entry, so the load-failure catch in
+// WorkerMain reports it. Fields are type-checked before they are read.
+using Type = ScriptProperty::Type;
+
+[[noreturn]] void Fail(const std::string& where, const std::string& msg)
+{
+    throw sol::error(where + ": " + msg);
+}
+
+bool IsIntegral(double x)
+{
+    return x == std::floor(x);
+}
+
+std::optional<std::string> ReadString(const sol::table& t, const char* key, const std::string& where)
+{
+    sol::object o = t[key];
+    if (o.get_type() == sol::type::lua_nil) return std::nullopt;
+    if (o.get_type() != sol::type::string) Fail(where, std::string("'") + key + "' must be a string");
+    return o.as<std::string>();
+}
+
+std::optional<double> ReadNumber(const sol::table& t, const char* key, const std::string& where)
+{
+    sol::object o = t[key];
+    if (o.get_type() == sol::type::lua_nil) return std::nullopt;
+    if (o.get_type() != sol::type::number) Fail(where, std::string("'") + key + "' must be a number");
+    double d = o.as<double>();
+    if (!std::isfinite(d)) Fail(where, std::string("'") + key + "' must be a finite number");
+    return d;
+}
+
+std::optional<bool> ReadBool(const sol::table& t, const char* key, const std::string& where)
+{
+    sol::object o = t[key];
+    if (o.get_type() == sol::type::lua_nil) return std::nullopt;
+    if (o.get_type() != sol::type::boolean) Fail(where, std::string("'") + key + "' must be a boolean");
+    return o.as<bool>();
+}
+
+nlohmann::json NumberJson(double d, int decimals)
+{
+    return decimals == 0 ? nlohmann::json(static_cast<int64_t>(std::llround(d))) : nlohmann::json(d);
+}
+
+// Parses entry `index` (1-based). `onClick` receives a button's function.
+ScriptProperty ParseProperty(const sol::object& entry, int index, const std::set<std::string>& seen,
+                             sol::protected_function& onClick)
+{
+    std::string where = "_properties[" + std::to_string(index) + "]";
+    if (entry.get_type() != sol::type::table) Fail(where, "must be a table");
+    sol::table t = entry.as<sol::table>();
+
+    ScriptProperty p;
+    auto name = ReadString(t, "name", where);
+    if (!name || name->empty()) Fail(where, "missing 'name'");
+    p.name = *name;
+    where += " ('" + p.name + "')";
+    if (seen.count(p.name)) Fail(where, "duplicate name");
+
+    auto type = ReadString(t, "type", where);
+    if (!type) Fail(where, "missing 'type'");
+    if (*type == "string") p.type = Type::String;
+    else if (*type == "number") p.type = Type::Number;
+    else if (*type == "slider") p.type = Type::Slider;
+    else if (*type == "boolean") p.type = Type::Boolean;
+    else if (*type == "file") p.type = Type::File;
+    else if (*type == "choice") p.type = Type::Choice;
+    else if (*type == "button") p.type = Type::Button;
+    else Fail(where, "unknown type '" + *type + "'");
+
+    p.label = ReadString(t, "label", where).value_or(p.name);
+    p.tooltip = ReadString(t, "tooltip", where).value_or("");
+
+    switch (p.type) {
+        case Type::String:
+            p.defaultValue = ReadString(t, "default", where).value_or("");
+            p.pattern = ReadString(t, "pattern", where).value_or("");
+            p.mask = ReadString(t, "mask", where).value_or("");
+            p.placeholder = ReadString(t, "placeholder", where).value_or("");
+            break;
+        case Type::File:
+            p.defaultValue = ReadString(t, "default", where).value_or("");
+            p.filter = ReadString(t, "filter", where).value_or("");
+            break;
+        case Type::Boolean:
+            p.defaultValue = ReadBool(t, "default", where).value_or(false);
+            break;
+        case Type::Number:
+        case Type::Slider: {
+            bool slider = p.type == Type::Slider;
+            auto min = ReadNumber(t, "min", where);
+            auto max = ReadNumber(t, "max", where);
+            auto step = ReadNumber(t, "step", where);
+            auto def = ReadNumber(t, "default", where);
+            auto decimals = ReadNumber(t, "decimals", where);
+            p.min = min.value_or(slider ? 0.0 : -1e9);
+            p.max = max.value_or(slider ? 100.0 : 1e9);
+            p.step = step.value_or(1.0);
+            if (p.max <= p.min) Fail(where, "'max' must be greater than 'min'");
+            if (p.step <= 0) Fail(where, "'step' must be greater than 0");
+            if (slider && (p.max - p.min) / p.step > 1e6) Fail(where, "a slider can have at most 1000000 steps");
+            double d = std::clamp(def.value_or(0.0), p.min, p.max);
+            if (decimals) {
+                if (!IsIntegral(*decimals) || *decimals < 0 || *decimals > 9)
+                    Fail(where, "'decimals' must be an integer from 0 to 9");
+                p.decimals = static_cast<int>(*decimals);
+            } else {
+                bool whole = IsIntegral(p.step) && IsIntegral(d) && IsIntegral(p.min) && IsIntegral(p.max);
+                p.decimals = whole ? 0 : 2;
+            }
+            p.defaultValue = NumberJson(d, p.decimals);
+            p.prefix = ReadString(t, "prefix", where).value_or("");
+            p.suffix = ReadString(t, "suffix", where).value_or("");
+            break;
+        }
+        case Type::Choice: {
+            sol::object o = t["options"];
+            if (o.get_type() != sol::type::table) Fail(where, "'options' must be a list of strings");
+            sol::table opts = o.as<sol::table>();
+            for (size_t i = 1, n = opts.size(); i <= n; ++i) {
+                sol::object v = opts[i];
+                if (v.get_type() != sol::type::string) Fail(where, "'options' must be a list of strings");
+                p.options.push_back(v.as<std::string>());
+            }
+            if (p.options.empty()) Fail(where, "'options' must not be empty");
+            auto def = ReadString(t, "default", where);
+            if (def && std::find(p.options.begin(), p.options.end(), *def) == p.options.end())
+                Fail(where, "'default' is not one of the options");
+            p.defaultValue = def.value_or(p.options.front());
+            break;
+        }
+        case Type::Button: {
+            sol::object f = t["on_click"];
+            if (f.get_type() != sol::type::function) Fail(where, "a button needs a function 'on_click'");
+            onClick = t["on_click"].get<sol::protected_function>();
+            break;
+        }
+    }
+    return p;
+}
+
+// The value Lua sees for `p`: the saved value when it has the right type,
+// else the default. Numbers are clamped.
+nlohmann::json CoerceValue(const ScriptProperty& p, const nlohmann::json* v)
+{
+    if (!v) return p.defaultValue;
+    switch (p.type) {
+        case Type::String:
+        case Type::File:
+            return v->is_string() ? *v : p.defaultValue;
+        case Type::Boolean:
+            return v->is_boolean() ? *v : p.defaultValue;
+        case Type::Choice:
+            return v->is_string() && std::find(p.options.begin(), p.options.end(), v->get<std::string>()) != p.options.end()
+                ? *v : p.defaultValue;
+        case Type::Number:
+        case Type::Slider: {
+            if (!v->is_number()) return p.defaultValue;
+            double d = v->get<double>();
+            if (!std::isfinite(d)) return p.defaultValue;
+            return NumberJson(std::clamp(d, p.min, p.max), p.decimals);
+        }
+        default:
+            return nullptr;
+    }
+}
 }  // namespace
 
-ScriptDataSource::ScriptDataSource(const std::string& path)
+ScriptDataSource::ScriptDataSource(const std::string& path, nlohmann::json values)
     : scriptFilePath(path)
+    , m_values(values.is_object() ? std::move(values) : nlohmann::json::object())
 {
     m_worker = std::thread(&ScriptDataSource::WorkerMain, this);
 }
@@ -108,6 +281,9 @@ void ScriptDataSource::WorkerMain()
         });
         L["scene"] = sceneTable;
 
+        m_onPropertiesChanged = L["_on_properties_changed"];
+        ParseProperties();
+
         sol::optional<double> interval = L["_poll_interval"];
         m_pollInterval = interval.value_or(0.25);
     } catch (const sol::error& e) {
@@ -120,6 +296,7 @@ void ScriptDataSource::WorkerMain()
         return;  // worker exits; destructor's join() still works, data stays empty forever
     }
 
+    ApplyProperties();
     FetchAndCacheData();  // startup fetch, before entering the schedule loop
 
     auto interval = std::chrono::duration_cast<std::chrono::steady_clock::duration>(
@@ -142,6 +319,7 @@ void ScriptDataSource::WorkerMain()
         // Apply host -> script trigger callbacks and note any out-of-band
         // fetch request. Safe: only ever runs here, on L's owning thread.
         bool fetchRequested = false;
+        bool propertiesApplied = false;
         for (auto& job : jobs) {
             if (job.kind == TriggerRequest::Kind::In && m_onTriggerIn.valid()) {
                 auto r = m_onTriggerIn(MakeTitleHandle(job.title), job.recordIndex, job.duration);
@@ -156,6 +334,17 @@ void ScriptDataSource::WorkerMain()
                     std::cerr << e.what() << std::endl;
                 }
             } else if (job.kind == TriggerRequest::Kind::FetchRequest) {
+                fetchRequested = true;
+            } else if (job.kind == TriggerRequest::Kind::PropertiesChanged) {
+                // The stored values are already the newest, so one apply
+                // covers every property job in this batch.
+                if (!propertiesApplied) {
+                    ApplyProperties();
+                    propertiesApplied = true;
+                }
+                fetchRequested = true;
+            } else if (job.kind == TriggerRequest::Kind::Button) {
+                RunButton(job.button);
                 fetchRequested = true;
             }
         }
@@ -174,6 +363,73 @@ void ScriptDataSource::WorkerMain()
             } while (nextTick <= now);
         }
         // else: woke early only because jobs arrived; loop back to the same nextTick.
+    }
+}
+
+void ScriptDataSource::ParseProperties()
+{
+    sol::object decl = L["_properties"];
+    if (decl.get_type() == sol::type::lua_nil) return;
+    if (decl.get_type() != sol::type::table) Fail("_properties", "must be a list of tables");
+
+    sol::table list = decl.as<sol::table>();
+    std::vector<ScriptProperty> props;
+    std::map<std::string, sol::protected_function> buttons;
+    std::set<std::string> seen;
+    for (size_t i = 1, n = list.size(); i <= n; ++i) {
+        sol::object entry = list[i];
+        sol::protected_function onClick;
+        ScriptProperty p = ParseProperty(entry, static_cast<int>(i), seen, onClick);
+        seen.insert(p.name);
+        if (p.type == Type::Button) buttons[p.name] = std::move(onClick);
+        props.push_back(std::move(p));
+    }
+
+    m_buttons = std::move(buttons);
+    std::lock_guard<std::mutex> lock(m_propMutex);
+    m_properties = std::move(props);
+}
+
+void ScriptDataSource::ApplyProperties()
+{
+    nlohmann::json values;
+    {
+        std::lock_guard<std::mutex> lock(m_propMutex);
+        values = m_values;
+    }
+
+    sol::table table = L.create_table();
+    for (const ScriptProperty& p : m_properties) {
+        if (p.type == Type::Button) continue;
+        auto it = values.find(p.name);
+        nlohmann::json v = CoerceValue(p, it == values.end() ? nullptr : &*it);
+        if (v.is_string()) table[p.name] = v.get<std::string>();
+        else if (v.is_boolean()) table[p.name] = v.get<bool>();
+        else if (v.is_number_integer()) table[p.name] = v.get<int64_t>();
+        else if (v.is_number()) table[p.name] = v.get<double>();
+    }
+    L["properties"] = table;
+
+    if (m_onPropertiesChanged.valid()) {
+        auto r = m_onPropertiesChanged();
+        if (!r.valid()) {
+            sol::error e = r;
+            std::cerr << e.what() << std::endl;
+        }
+    }
+}
+
+void ScriptDataSource::RunButton(const std::string& name)
+{
+    auto it = m_buttons.find(name);
+    if (it == m_buttons.end()) {
+        std::cerr << "PressButton: no button named '" << name << "'" << std::endl;
+        return;
+    }
+    auto r = it->second();
+    if (!r.valid()) {
+        sol::error e = r;
+        std::cerr << e.what() << std::endl;
     }
 }
 
@@ -269,6 +525,36 @@ std::string ScriptDataSource::GetLoadError() const
 {
     std::lock_guard<std::mutex> lock(m_loadErrorMutex);
     return m_loadError;
+}
+
+std::vector<ScriptProperty> ScriptDataSource::Properties() const
+{
+    std::lock_guard<std::mutex> lock(m_propMutex);
+    return m_properties;
+}
+
+nlohmann::json ScriptDataSource::PropertyValues() const
+{
+    std::lock_guard<std::mutex> lock(m_propMutex);
+    return m_values;
+}
+
+void ScriptDataSource::SetPropertyValues(nlohmann::json values)
+{
+    if (!values.is_object()) values = nlohmann::json::object();
+    {
+        std::lock_guard<std::mutex> lock(m_propMutex);
+        m_values = std::move(values);
+    }
+    // After a failed load no worker is left to drain the queue.
+    if (m_loadFailed.load(std::memory_order_acquire)) return;
+    EnqueueTriggerJob({TriggerRequest::Kind::PropertiesChanged, TitleRef{}, 0, -1.0, {}});
+}
+
+void ScriptDataSource::PressButton(const std::string& name)
+{
+    if (m_loadFailed.load(std::memory_order_acquire)) return;
+    EnqueueTriggerJob({TriggerRequest::Kind::Button, TitleRef{}, 0, -1.0, name});
 }
 
 void ScriptDataSource::EnqueueTriggerJob(TriggerRequest job) const

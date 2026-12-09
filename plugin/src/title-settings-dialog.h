@@ -53,14 +53,14 @@ public:
 
 signals:
     void configChanged();
-    // Entry points into the per-title "New manual data source..."/"Edit
-    // manual data..." buttons. This dialog owns no pool state, so it only
-    // asks — GraphicsDockWidget does the Pool().Add()/SetTable() and the
-    // rebind. manualSourceEditRequested carries the currently bound source's
-    // id (only emitted while m_manualEditBtn is enabled, i.e. it resolves to
-    // a ManualDataSource).
+    // Entry points into the per-title "New custom data source..." and pen
+    // buttons. This dialog owns no pool state, so it only asks —
+    // GraphicsDockWidget does the Pool().Add()/SetTable() and the rebind.
+    // dataSourceEditRequested carries the currently bound source's id (only
+    // emitted while m_editBtn is enabled, i.e. it resolves to a
+    // ManualDataSource, or to a ScriptDataSource that declares properties).
     void manualSourceCreateRequested();
-    void manualSourceEditRequested(const QString& id);
+    void dataSourceEditRequested(const QString& id);
 
 protected:
     void showEvent(QShowEvent* event) override;
@@ -74,19 +74,21 @@ private slots:
 
 private:
     void rebuildTable();
-    // Enables m_manualEditBtn only when the currently bound source resolves
-    // to a ManualDataSource — same dynamic_cast-on-the-UI-thread precedent
-    // updateScriptErrorLabel() already uses for ScriptDataSource. Called from
-    // refreshDataSourceList() and onDataSourceChanged() so it can never go
-    // stale relative to what the combo is actually pointed at.
-    void updateManualEditEnabled();
+    // Enables m_editBtn only when the currently bound source is a
+    // ManualDataSource or a ScriptDataSource with properties, and sets the
+    // tooltip to match. Same dynamic_cast-on-the-UI-thread precedent
+    // updateScriptErrorLabel() already uses. Called from
+    // refreshDataSourceList(), onDataSourceChanged() and the 250 ms timer
+    // (a script declares its properties only after it has loaded).
+    void updateEditButton();
 
     TitleRow* m_row{nullptr};
     QComboBox* m_dataSourceCombo{nullptr};
     QToolButton* m_manualCreateBtn{nullptr};
-    QToolButton* m_manualEditBtn{nullptr};
+    QToolButton* m_editBtn{nullptr};
     QLabel* m_scriptErrorLabel{nullptr};
     QTableWidget* m_recordTable{nullptr};
+    uint64_t m_tableVersion{0}; // pool cache version m_recordTable shows
     QGroupBox* m_durationGroup{nullptr};
     QDoubleSpinBox* m_durationSpin{nullptr};
     QTimer* m_scriptErrorTimer{nullptr};

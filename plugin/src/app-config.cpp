@@ -96,6 +96,8 @@ AppConfig AppConfig::Load(const std::string& configPath)
                         de.rows.push_back(std::move(row));
                     }
                 }
+            } else if (entry.contains("properties") && entry["properties"].is_object()) {
+                de.properties = entry["properties"];
             }
             cfg.dataSources.push_back(std::move(de));
         }
@@ -243,6 +245,8 @@ void AppConfig::Save(const std::string& configPath) const
             e["rows"] = rows;
         } else {
             e["path"] = de.path;
+            if (!de.properties.empty())
+                e["properties"] = de.properties;
         }
         dsArr.push_back(e);
     }

@@ -24,6 +24,7 @@ with this program; if not, see <https://www.gnu.org/licenses/>.
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
+#include <QScrollBar>
 #include <QTabWidget>
 #include <QVBoxLayout>
 
@@ -59,21 +60,20 @@ TitleSettingsDialog::TitleSettingsDialog(const QString& titleName, QWidget* pare
             &TitleSettingsDialog::onDataSourceChanged);
     pickerRow->addWidget(m_dataSourceCombo, 1);
 
-    m_manualCreateBtn = makeIconButton(Icons16::Action_Plus, "New manual data source...");
+    m_manualCreateBtn = makeIconButton(Icons16::Action_Plus, "New custom data source...");
     connect(m_manualCreateBtn, &QToolButton::clicked, this,
             [this]() { emit manualSourceCreateRequested(); });
     pickerRow->addWidget(m_manualCreateBtn);
 
-    // Only meaningful while the bound source is itself a ManualDataSource —
-    // updateManualEditEnabled() keeps this in sync with what the combo is
-    // actually pointed at, so there is no dataSourceId to double-check here.
-    m_manualEditBtn = makeIconButton(Icons16::Misc_Pen, "Edit manual data...");
-    m_manualEditBtn->setEnabled(false);
-    connect(m_manualEditBtn, &QToolButton::clicked, this, [this]() {
+    // Only meaningful for a custom data source or a script with properties —
+    // updateEditButton() keeps this in sync with what the combo is pointed at.
+    m_editBtn = makeIconButton(Icons16::Misc_ItemsList, "Edit custom data...");
+    m_editBtn->setEnabled(false);
+    connect(m_editBtn, &QToolButton::clicked, this, [this]() {
         if (m_row)
-            emit manualSourceEditRequested(QString::fromStdString(m_row->dataSourceId));
+            emit dataSourceEditRequested(QString::fromStdString(m_row->dataSourceId));
     });
-    pickerRow->addWidget(m_manualEditBtn);
+    pickerRow->addWidget(m_editBtn);
 
     dsLayout->addLayout(pickerRow);
 
@@ -87,6 +87,17 @@ TitleSettingsDialog::TitleSettingsDialog(const QString& titleName, QWidget* pare
     m_scriptErrorTimer->setInterval(250); // matches ScriptDataSource's default _poll_interval
     connect(m_scriptErrorTimer, &QTimer::timeout, this,
             &TitleSettingsDialog::updateScriptErrorLabel);
+    connect(m_scriptErrorTimer, &QTimer::timeout, this, &TitleSettingsDialog::updateEditButton);
+    // Script data changes over time and when a script property changes.
+    connect(m_scriptErrorTimer, &QTimer::timeout, this, [this]() {
+        if (!m_row || g_scene.Pool().DataVersion(m_row->dataSourceId) == m_tableVersion)
+            return;
+        const int x = m_recordTable->horizontalScrollBar()->value();
+        const int y = m_recordTable->verticalScrollBar()->value();
+        rebuildTable();
+        m_recordTable->horizontalScrollBar()->setValue(x);
+        m_recordTable->verticalScrollBar()->setValue(y);
+    });
 
     m_recordTable = new QTableWidget(0, 0);
     m_recordTable->horizontalHeader()->setStretchLastSection(true);
@@ -185,7 +196,7 @@ void TitleSettingsDialog::refreshDataSourceList()
     m_dataSourceCombo->setCurrentIndex(idx >= 0 ? idx : 0);
 
     rebuildTable();
-    updateManualEditEnabled();
+    updateEditButton();
 }
 
 void TitleSettingsDialog::showEvent(QShowEvent* event)
@@ -220,14 +231,16 @@ void TitleSettingsDialog::updateScriptErrorLabel()
     }
 }
 
-void TitleSettingsDialog::updateManualEditEnabled()
+void TitleSettingsDialog::updateEditButton()
 {
     // Same dynamic_cast-on-the-UI-thread precedent as updateScriptErrorLabel()
     // above: g_scene.Pool().Get() is the documented host-UI-only escape
     // hatch, safe without the scene lock since it never touches a Title.
-    bool enabled =
-        m_row && dynamic_cast<ManualDataSource*>(g_scene.Pool().Get(m_row->dataSourceId));
-    m_manualEditBtn->setEnabled(enabled);
+    IDataSource* src = m_row ? g_scene.Pool().Get(m_row->dataSourceId) : nullptr;
+    auto* script = dynamic_cast<ScriptDataSource*>(src);
+    const bool manual = dynamic_cast<ManualDataSource*>(src) != nullptr;
+    m_editBtn->setEnabled(manual || (script && !script->Properties().empty()));
+    m_editBtn->setToolTip(script ? "Script properties..." : "Edit custom data...");
 }
 
 int TitleSettingsDialog::selectedRecord() const
@@ -278,7 +291,7 @@ void TitleSettingsDialog::onDataSourceChanged(int index)
 
     rebuildTable();
     updateScriptErrorLabel();
-    updateManualEditEnabled();
+    updateEditButton();
     emit configChanged();
 }
 
@@ -324,6 +337,7 @@ void TitleSettingsDialog::rebuildTable()
     m_recordTable->setRowCount(0);
     m_recordTable->setColumnCount(0);
 
+    m_tableVersion = m_row ? g_scene.Pool().DataVersion(m_row->dataSourceId) : 0;
     if (!m_row || m_row->dataSourceId.empty())
         return;
 

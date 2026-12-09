@@ -1,4 +1,5 @@
 #include "RibbonFormatSection.h"
+#include "BrandColorSwatchGrid.h"
 #include "PaintPickerWidget.h"
 #include <SARibbonBar.h>
 #include <SARibbonCategory.h>
@@ -10,6 +11,7 @@
 #include "engine/visual_element.h"
 #include "icons.h"
 #include "model/PaintUtils.h"
+#include "model/RichText.h"
 #include "model/TitleDocument.h"
 #include "model/UndoCommands.h"
 #include "ui/painteditor.h"
@@ -35,13 +37,15 @@
 #include <QPainter>
 #include <QPalette>
 #include <QPixmap>
-#include <QPlainTextEdit>
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QStandardItem>
 #include <QStandardItemModel>
 #include <QCompleter>
 #include <QStyledItemDelegate>
+#include <QTextCursor>
+#include <QTextDocument>
+#include <QTextEdit>
 #include <QTimer>
 #include <QToolButton>
 #include <QToolTip>
@@ -96,6 +100,13 @@ static FontWeight indexToWeight(int i)
     case 9: return FontWeight::UltraHeavy;
     default: return FontWeight::Normal;
     }
+}
+
+static void fillWeightCombo(QComboBox* combo)
+{
+    for (const char* w : {"Thin", "Ultra Light", "Light", "Regular", "Medium",
+                          "Semi Bold", "Bold", "Ultra Bold", "Heavy", "Ultra Heavy"})
+        combo->addItem(w);
 }
 
 static const ScaleMode kScaleModeOrder[] = {
@@ -665,9 +676,7 @@ void RibbonFormatSection::buildTextTab(SARibbonBar* ribbon)
         r1l->setContentsMargins(0, 0, 0, 0);
         r1l->setSpacing(4);
         m_fontWeight = new QComboBox;
-        for (const char* w : {"Thin", "Ultra Light", "Light", "Regular", "Medium",
-                              "Semi Bold", "Bold", "Ultra Bold", "Heavy", "Ultra Heavy"})
-            m_fontWeight->addItem(w);
+        fillWeightCombo(m_fontWeight);
         m_fontWeight->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
         m_fontSize = makeSpinBox(1.0, 9999.0, 1, " px", 76);
         m_fontSize->setSingleStep(1.0);
@@ -906,9 +915,105 @@ void RibbonFormatSection::openContentEditor(const QString& title)
         m_contentDialog = new QDialog(nullptr, Qt::Tool);
         m_contentDialog->resize(360, 180);
         auto* l = new QVBoxLayout(m_contentDialog);
-        m_contentEdit = new QPlainTextEdit(m_contentDialog);
+
+        // Rich text toolbar. Shown for text elements only.
+        m_richBar = new QWidget(m_contentDialog);
+        auto* bar = new QHBoxLayout(m_richBar);
+        bar->setContentsMargins(0, 0, 0, 0);
+        bar->setSpacing(2);
+        m_richSwitch = new QCheckBox("Rich text", m_richBar);
+        bar->addWidget(m_richSwitch);
+
+        m_richControls = new QWidget(m_richBar);
+        auto* controls = new QHBoxLayout(m_richControls);
+        controls->setContentsMargins(0, 0, 0, 0);
+        controls->setSpacing(2);
+        m_richWeight = new QComboBox(m_richControls);
+        fillWeightCombo(m_richWeight);
+        m_richItalic    = makeIconToolButton(themedIcon(Icons16::Text_FormatItalic),        "Italic",        true);
+        m_richUnderline = makeIconToolButton(themedIcon(Icons16::Text_FormatUnderline),     "Underline",     true);
+        m_richStrike    = makeIconToolButton(themedIcon(Icons16::Text_FormatStrikethrough), "Strikethrough", true);
+
+        auto* colorPopup = new QWidget;
+        auto* colorLayout = new QVBoxLayout(colorPopup);
+        colorLayout->setContentsMargins(0, 0, 0, 0);
+        auto* brandGrid = new BrandColorSwatchGrid(m_doc, BrandColorSwatchGrid::Mode::Compact);
+        auto* colorPicker = new ColorPicker;
+        colorLayout->addWidget(brandGrid);
+        colorLayout->addWidget(colorPicker);
+        auto [colorBtn, colorMenu] = makePopupButton("", colorPopup);
+        m_richColorBtn = colorBtn;
+        m_richColorBtn->setIconSize({24, 16});
+        m_richColorBtn->setToolTip("Text color");
+        m_richColorBtn->setToolButtonStyle(Qt::ToolButtonIconOnly);
+
+        auto* clearBtn = makeIconToolButton(themedIcon(Icons16::Action_Clear), "Clear formatting", false);
+
+        for (auto* b : {m_richItalic, m_richUnderline, m_richStrike, clearBtn}) b->setFocusPolicy(Qt::NoFocus);
+        controls->addWidget(m_richWeight);
+        controls->addWidget(m_richItalic);
+        controls->addWidget(m_richUnderline);
+        controls->addWidget(m_richStrike);
+        controls->addWidget(m_richColorBtn);
+        controls->addWidget(clearBtn);
+        bar->addWidget(m_richControls);
+        bar->addStretch();
+        l->addWidget(m_richBar);
+
+        m_contentEdit = new QTextEdit(m_contentDialog);
+        m_contentEdit->setAcceptRichText(false);
         l->addWidget(m_contentEdit);
-        connect(m_contentEdit, &QPlainTextEdit::textChanged, this, &RibbonFormatSection::onContentChanged);
+
+        connect(m_contentEdit, &QTextEdit::textChanged, this, &RibbonFormatSection::onContentChanged);
+        connect(m_contentEdit, &QTextEdit::currentCharFormatChanged, this, [this] { updateRichToolbar(); });
+        connect(m_contentEdit, &QTextEdit::selectionChanged, this, &RibbonFormatSection::updateRichToolbar);
+        connect(m_richSwitch, &QCheckBox::clicked, this, &RibbonFormatSection::onRichTextToggled);
+        connect(m_richWeight, QOverload<int>::of(&QComboBox::activated), this, [this](int i) {
+            QTextCharFormat f;
+            f.setFontWeight(static_cast<int>(indexToWeight(i)));
+            applyCharFormat(f);
+        });
+        connect(m_richItalic, &QToolButton::clicked, this, [this](bool on) {
+            QTextCharFormat f;
+            f.setFontItalic(on);
+            applyCharFormat(f);
+        });
+        connect(m_richUnderline, &QToolButton::clicked, this, [this](bool on) {
+            QTextCharFormat f;
+            f.setFontUnderline(on);
+            applyCharFormat(f);
+        });
+        connect(m_richStrike, &QToolButton::clicked, this, [this](bool on) {
+            QTextCharFormat f;
+            f.setFontStrikeOut(on);
+            applyCharFormat(f);
+        });
+        connect(clearBtn, &QToolButton::clicked, this, [this] {
+            m_contentEdit->setCurrentCharFormat(QTextCharFormat());
+            m_contentEdit->setFocus();
+        });
+        connect(colorMenu, &QMenu::aboutToShow, this, [this, colorPicker, brandGrid] {
+            const QTextCharFormat f = selectedCharFormat();
+            if (f.hasProperty(QTextFormat::ForegroundBrush) && f.foreground().style() != Qt::NoBrush) {
+                QSignalBlocker b(colorPicker);
+                colorPicker->setColor(f.foreground().color());
+                brandGrid->setCurrentColor(f.foreground().color());
+            }
+        });
+        connect(colorPicker, &ColorPicker::colorChanged, this, [this](const QColor& c) {
+            QTextCharFormat f;
+            f.setForeground(c);
+            m_contentEdit->mergeCurrentCharFormat(f); // keeps the focus in the popup
+        });
+        connect(brandGrid, &BrandColorSwatchGrid::colorSelected, this, [this, colorPicker](const QColor& c) {
+            {
+                QSignalBlocker b(colorPicker);
+                colorPicker->setColor(c);
+            }
+            QTextCharFormat f;
+            f.setForeground(c);
+            m_contentEdit->mergeCurrentCharFormat(f); // keeps the focus in the popup
+        });
         connect(m_contentDialog, &QDialog::finished, this, [this](int) {
             if (m_focusBeforeContentDlg) m_focusBeforeContentDlg->setFocus();
         });
@@ -916,15 +1021,8 @@ void RibbonFormatSection::openContentEditor(const QString& title)
     m_contentDialog->setWindowTitle(title);
     if (!m_elementId.empty()) {
         try {
-            const VisualElement& el = m_doc->getElement(m_elementId);
-            QString text;
-            if (const auto* te = dynamic_cast<const TextElement*>(&el))
-                text = QString::fromStdString(te->text);
-            else if (const auto* qe = dynamic_cast<const QrElement*>(&el))
-                text = QString::fromStdString(qe->text);
-            QSignalBlocker blocker(m_contentEdit);
-            m_contentEdit->setPlainText(text);
-            m_contentSavedCursor = 0;
+            UpdateGuard ug(m_updating);
+            loadContentDialog(m_doc->getElement(m_elementId));
         } catch (const std::runtime_error&) {
             // expected: element id went stale (selection cleared/deleted)
         } catch (const std::exception& e) {
@@ -935,6 +1033,99 @@ void RibbonFormatSection::openContentEditor(const QString& title)
     m_contentDialog->show();
     m_contentDialog->raise();
     m_contentDialog->activateWindow();
+}
+
+// Shows the text or QR content of `el` in the dialog. The text is reloaded only when the
+// element, the rich text mode or the text changed outside the dialog, so a format click
+// keeps the selection. The caller holds the m_updating guard.
+void RibbonFormatSection::loadContentDialog(const VisualElement& el)
+{
+    if (!m_contentEdit) return;
+    const auto* te = dynamic_cast<const TextElement*>(&el);
+    const auto* qe = dynamic_cast<const QrElement*>(&el);
+    if (!te && !qe) return;
+
+    const bool rich = te && te->richText;
+    const QString text = QString::fromStdString(te ? te->text : qe->text);
+    QTextDocument* doc = m_contentEdit->document();
+
+    m_richBar->setVisible(te != nullptr);
+    m_richSwitch->setChecked(rich);
+    m_richControls->setEnabled(rich);
+
+    QSignalBlocker blocker(m_contentEdit);
+    // The default font carries the element's base weight and decorations.
+    QFont base = m_contentEdit->font();
+    if (te) {
+        base.setWeight(static_cast<QFont::Weight>(qBound(1, static_cast<int>(te->font.weight), 1000)));
+        base.setItalic(te->font.isItalic);
+        base.setUnderline(te->font.isUnderline);
+        base.setStrikeOut(te->font.isStrikethrough);
+    }
+    doc->setDefaultFont(base);
+
+    if (m_contentId != m_elementId || m_contentRich != rich || m_contentText != text) {
+        const int pos = m_contentEdit->textCursor().position();
+        if (rich) RichText::setMarkup(*doc, text);
+        else      doc->setPlainText(text); // QTextEdit::setPlainText would keep the last format
+        QTextCursor cursor(doc);
+        cursor.setPosition(qMin(pos, doc->characterCount() - 1));
+        m_contentEdit->setTextCursor(cursor);
+        m_contentId = m_elementId;
+        m_contentRich = rich;
+        m_contentText = text;
+    }
+    updateRichToolbar();
+}
+
+// The format of the first selected character, or the typing format without a selection.
+// currentCharFormat() alone describes the character before a selection made backwards.
+QTextCharFormat RibbonFormatSection::selectedCharFormat() const
+{
+    QTextCursor c = m_contentEdit->textCursor();
+    if (!c.hasSelection()) return m_contentEdit->currentCharFormat();
+    c.setPosition(c.selectionStart() + 1);
+    return c.charFormat();
+}
+
+// Shows the explicit format at the cursor, or else the element's base value (default font).
+void RibbonFormatSection::updateRichToolbar()
+{
+    if (!m_contentEdit) return;
+    const QTextCharFormat f = selectedCharFormat();
+    const QFont base = m_contentEdit->document()->defaultFont();
+
+    const int weight = f.hasProperty(QTextFormat::FontWeight) ? int(f.fontWeight()) : int(base.weight());
+    const bool italic = f.hasProperty(QTextFormat::FontItalic) ? f.fontItalic() : base.italic();
+    const bool underline = (f.hasProperty(QTextFormat::TextUnderlineStyle) || f.hasProperty(QTextFormat::FontUnderline))
+        ? f.fontUnderline() : base.underline();
+    const bool strike = f.hasProperty(QTextFormat::FontStrikeOut) ? f.fontStrikeOut() : base.strikeOut();
+
+    QSignalBlocker b1(m_richWeight), b2(m_richItalic), b3(m_richUnderline), b4(m_richStrike);
+    m_richWeight->setCurrentIndex(weightToIndex(static_cast<FontWeight>(weight)));
+    m_richItalic->setChecked(italic);
+    m_richUnderline->setChecked(underline);
+    m_richStrike->setChecked(strike);
+
+    // Without an explicit color the swatch shows the element fill.
+    QPixmap px(24, 14);
+    if (f.hasProperty(QTextFormat::ForegroundBrush) && f.foreground().style() != Qt::NoBrush) {
+        px.fill(f.foreground().color());
+    } else {
+        try {
+            px = makePaintSwatch(m_doc->getElement(m_elementId).fill, px.size());
+        } catch (const std::runtime_error&) {
+            // expected: element id went stale (selection cleared/deleted)
+            px.fill(Qt::transparent);
+        }
+    }
+    m_richColorBtn->setIcon(QIcon(px));
+}
+
+void RibbonFormatSection::applyCharFormat(const QTextCharFormat& fmt)
+{
+    m_contentEdit->mergeCurrentCharFormat(fmt);
+    m_contentEdit->setFocus();
 }
 
 void RibbonFormatSection::loadFonts()
@@ -1111,13 +1302,6 @@ void RibbonFormatSection::onDocumentChanged()
         case TextTransform::Lowercase:  m_textTransform->setCurrentIndex(3); break;
         default:                        m_textTransform->setCurrentIndex(0); break;
         }
-        if (m_contentEdit) {
-            QSignalBlocker blocker(m_contentEdit);
-            m_contentEdit->setPlainText(QString::fromStdString(te->text));
-            QTextCursor cursor(m_contentEdit->document());
-            cursor.setPosition(m_contentSavedCursor);
-            m_contentEdit->setTextCursor(cursor);
-        }
         m_lineSpacing->setValue(static_cast<double>(te->textStyle.lineSpacing));
         m_charSpacing->setValue(static_cast<double>(te->textStyle.letterSpacing));
     }
@@ -1128,15 +1312,7 @@ void RibbonFormatSection::onDocumentChanged()
         m_scaleMode->setCurrentIndex(scaleModeToComboIndex(ie->imageScaleMode));
     }
 
-    if (const auto* qe = dynamic_cast<const QrElement*>(el)) {
-        if (m_contentEdit) {
-            QSignalBlocker blocker(m_contentEdit);
-            m_contentEdit->setPlainText(QString::fromStdString(qe->text));
-            QTextCursor cursor(m_contentEdit->document());
-            cursor.setPosition(m_contentSavedCursor);
-            m_contentEdit->setTextCursor(cursor);
-        }
-    }
+    loadContentDialog(*el);
 
     } // UpdateGuard released
 
@@ -1553,11 +1729,13 @@ void RibbonFormatSection::onCharSpacingChanged(double v)
 void RibbonFormatSection::onContentChanged()
 {
     if (m_updating || !m_contentEdit || m_elementId.empty()) return;
-    const std::string text = m_contentEdit->toPlainText().toStdString();
-    m_contentSavedCursor = m_contentEdit->textCursor().position();
     try {
         VisualElement& el = m_doc->getElement(m_elementId);
-        if (dynamic_cast<TextElement*>(&el)) {
+        const auto* te = dynamic_cast<TextElement*>(&el);
+        m_contentText = te && te->richText ? RichText::toMarkup(*m_contentEdit->document())
+                                           : m_contentEdit->toPlainText();
+        const std::string text = m_contentText.toStdString();
+        if (te) {
             m_doc->undoStack()->push(new SetElementFieldCmd<std::string>(
                 m_doc, m_elementId, text,
                 [](VisualElement& e) -> std::string& { return static_cast<TextElement&>(e).text; },
@@ -1573,6 +1751,29 @@ void RibbonFormatSection::onContentChanged()
     } catch (const std::exception& e) {
         qWarning() << "RibbonFormatSection: unexpected exception:" << e.what();
     }
+}
+
+// One undo step: the mode and the text change together. The guard keeps the
+// intermediate documentChanged from reloading the dialog.
+void RibbonFormatSection::onRichTextToggled(bool on)
+{
+    if (m_updating || !m_contentEdit || m_elementId.empty()) return;
+    const QString plain = m_contentEdit->toPlainText();
+    {
+        UpdateGuard ug(m_updating);
+        QUndoStack* stack = m_doc->undoStack();
+        stack->beginMacro("Toggle rich text");
+        stack->push(new SetElementFieldCmd<bool>(
+            m_doc, m_elementId, on,
+            [](VisualElement& e) -> bool& { return static_cast<TextElement&>(e).richText; },
+            "rich text"));
+        stack->push(new SetElementFieldCmd<std::string>(
+            m_doc, m_elementId, (on ? plain.toHtmlEscaped() : plain).toStdString(),
+            [](VisualElement& e) -> std::string& { return static_cast<TextElement&>(e).text; },
+            "text"));
+        stack->endMacro();
+    }
+    onDocumentChanged();
 }
 
 bool RibbonFormatSection::updateImagePathValidity(const QString& path)

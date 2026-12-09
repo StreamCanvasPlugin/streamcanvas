@@ -1,9 +1,25 @@
-local countdown_duration = 300 
+-- `properties` is not available while the script loads, so the end time is
+-- computed in callbacks. _on_properties_changed runs once after load.
+local end_time = 0
 
-local end_time = os.time() + countdown_duration
+local function restart()
+    end_time = os.time() + properties.minutes * 60
+end
+
+_properties = {
+    { name = "minutes", type = "number", label = "Duration", default = 5,
+      min = 0, max = 99, step = 1, suffix = " min" },
+    { name = "reset", type = "button", label = "Reset timer",
+      on_click = function() restart() end },
+}
+
+-- Changing the duration restarts the countdown.
+function _on_properties_changed()
+    restart()
+end
 
 function _on_trigger_in()
-    end_time = os.time() + countdown_duration
+    restart()
 end
 
 function _get_data()

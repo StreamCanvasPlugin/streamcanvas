@@ -85,7 +85,7 @@ SettingsDialog::SettingsDialog(QWidget* parent) : QDialog(parent)
     m_dataSourceTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
     m_dataSourceTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
     m_dataSourceTable->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Fixed);
-    m_dataSourceTable->horizontalHeader()->resizeSection(2, 70);
+    m_dataSourceTable->horizontalHeader()->resizeSection(2, 120);
     m_dataSourceTable->verticalHeader()->setVisible(false);
     m_dataSourceTable->setSelectionMode(QAbstractItemView::NoSelection);
     m_dataSourceTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -137,6 +137,14 @@ void SettingsDialog::setDataSources(const QList<DataSourceRow>& rows)
         auto* hbox = new QHBoxLayout(actions);
         hbox->setContentsMargins(2, 2, 2, 2);
         hbox->setSpacing(2);
+        hbox->addStretch();
+
+        // Hidden for a source that has nothing to edit (a JSON or CSV file).
+        QToolButton* editBtn = nullptr;
+        if (src.editable) {
+            editBtn = makeIconButton(Icons16::Misc_Pen, "Edit...");
+            hbox->addWidget(editBtn);
+        }
 
         // Hidden outright (not merely disabled) for a source with no file
         // behind it — reloading a source that has nothing to re-read from
@@ -157,6 +165,10 @@ void SettingsDialog::setDataSources(const QList<DataSourceRow>& rows)
         // rebuilds the whole table on every pool mutation, so a captured row
         // index would go stale as soon as rows are added/removed.
         const QString id = src.id;
+        if (editBtn) {
+            connect(editBtn, &QToolButton::clicked, this,
+                    [this, id]() { emit dataSourceEditRequested(id); });
+        }
         if (reloadBtn) {
             connect(reloadBtn, &QToolButton::clicked, this,
                     [this, id]() { emit dataSourceReloadRequested(id); });

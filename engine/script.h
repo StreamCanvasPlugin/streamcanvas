@@ -3,17 +3,35 @@
 
 #pragma once
 
+#include <nlohmann/json.hpp>
 #include <sol/sol.hpp>
 
 #include <atomic>
 #include <condition_variable>
 #include <deque>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "data-source.h"
+
+// One setting a script declares in its `_properties` global. The host builds
+// a form from these and stores the values; the script reads them from the
+// `properties` global. Buttons have no value.
+struct ScriptProperty {
+    enum class Type { String, Number, Slider, Boolean, File, Choice, Button } type{Type::String};
+    std::string name, label, tooltip;
+    nlohmann::json defaultValue;
+    double min{-1e9}, max{1e9}, step{1};  // Number, Slider
+    int decimals{0};                      // Number, Slider
+    std::string prefix, suffix;           // Number, Slider
+    std::string pattern, mask, placeholder;  // String
+    std::string filter;                      // File
+    std::vector<std::string> options;        // Choice
+};
 
 // Runs a Lua script as an IDataSource, on its own dedicated worker thread.
 //
@@ -26,7 +44,9 @@ class ScriptDataSource : public IDataSource {
 public:
     std::string scriptFilePath;
 
-    explicit ScriptDataSource(const std::string& path);
+    // `values` are the saved property values (a JSON object, keyed by name).
+    // They are needed before the first fetch.
+    explicit ScriptDataSource(const std::string& path, nlohmann::json values = nlohmann::json::object());
     ~ScriptDataSource() override;
     ScriptDataSource(const ScriptDataSource&) = delete;
     ScriptDataSource& operator=(const ScriptDataSource&) = delete;
@@ -47,17 +67,38 @@ public:
     bool LoadFailed() const { return m_loadFailed.load(std::memory_order_acquire); }
     std::string GetLoadError() const;
 
+    // Declared properties; empty until the script has loaded. Any thread.
+    std::vector<ScriptProperty> Properties() const;
+    // Saved values, including ones that match no declaration. Any thread.
+    nlohmann::json PropertyValues() const;
+    // Replaces the saved values (a non-object becomes an empty object). The
+    // worker applies them, calls _on_properties_changed and fetches once.
+    void SetPropertyValues(nlohmann::json values);
+    // Runs the button's `on_click`, then fetches once.
+    void PressButton(const std::string& name);
+
 private:
     // ── worker-thread-owned; never touched from the host/tick thread ──────
     sol::state L;
     sol::protected_function m_getData;
     sol::protected_function m_onTriggerIn;
     sol::protected_function m_onTriggerOut;
+    sol::protected_function m_onPropertiesChanged;
+    // Button callbacks. Declared after `L` so they are destroyed before it.
+    std::map<std::string, sol::protected_function> m_buttons;
     double m_pollInterval{0.25};  // seconds; from optional Lua global `_poll_interval`
 
     void WorkerMain();
     std::vector<Record> RunGetData();
     void FetchAndCacheData();
+
+    // Reads `_properties` (throws sol::error on an invalid entry), fills
+    // m_buttons and publishes m_properties.
+    void ParseProperties();
+    // Builds the `properties` global from the saved values, then calls
+    // _on_properties_changed.
+    void ApplyProperties();
+    void RunButton(const std::string& name);
 
     // `{ id = ..., name = ... }` — the only shape a Title ever takes in Lua.
     // Worker thread only (it touches L).
@@ -92,10 +133,11 @@ private:
     // is for, forwarded as the leading `{id=, name=}` table argument to
     // _on_trigger_in/_on_trigger_out — unused for FetchRequest.
     struct TriggerRequest {
-        enum class Kind { None, In, Out, FetchRequest } kind{Kind::None};
+        enum class Kind { None, In, Out, FetchRequest, PropertiesChanged, Button } kind{Kind::None};
         TitleRef title;
         size_t recordIndex{0};
         double duration{-1.0};
+        std::string button;  // Kind::Button: the property name
     };
 
     // ── cross-thread: pending outbound trigger_out(title) requests
@@ -120,6 +162,13 @@ private:
     mutable std::condition_variable m_jobCv;
     mutable std::deque<TriggerRequest> m_triggerJobs;
     void EnqueueTriggerJob(TriggerRequest job) const;
+
+    // ── cross-thread: declarations (written once by the worker) and saved
+    //    values (written by SetPropertyValues). The worker reads
+    //    m_properties without the lock, since only it writes it ───────────
+    mutable std::mutex m_propMutex;
+    std::vector<ScriptProperty> m_properties;
+    nlohmann::json m_values;
 
     // ── load-failure reporting ──────────────────────────────────────────
     std::atomic<bool> m_loadFailed{false};

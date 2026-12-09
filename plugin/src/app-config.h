@@ -18,6 +18,7 @@ with this program; if not, see <https://www.gnu.org/licenses/>.
 
 #pragma once
 
+#include <nlohmann/json.hpp>
 #include <string>
 #include <vector>
 
@@ -40,6 +41,8 @@ struct DataSourceEntry {
     std::string name;         // manual only
     std::vector<DataSourceColumnEntry> columns; // manual only
     std::vector<std::vector<std::string>> rows; // manual only
+    // Script property values (file sources); an empty object when none are saved.
+    nlohmann::json properties = nlohmann::json::object();
 };
 
 struct AppConfig {

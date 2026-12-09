@@ -22,6 +22,8 @@ set(PROJECT_SOURCES
         model/EditorTitle.h
         model/EditorTitle.cpp
         model/PaintUtils.h
+        model/RichText.h
+        model/RichText.cpp
         model/TitleDocument.h
         model/TitleDocument.cpp
         model/UndoCommands.h
@@ -133,6 +135,16 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
     qlementine-icons
     SARibbonBar
 )
+
+# ── Tests ─────────────────────────────────────────────────────────────────────
+option(EDITOR_BUILD_TESTS "Build the editor's console tests" OFF)
+if(EDITOR_BUILD_TESTS)
+    enable_testing()
+    add_executable(test_rich_text_document tests/test_rich_text_document.cpp model/RichText.cpp)
+    target_include_directories(test_rich_text_document PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(test_rich_text_document PRIVATE Qt${QT_VERSION_MAJOR}::Gui engine)
+    add_test(NAME test_rich_text_document COMMAND test_rich_text_document)
+endif()
 
 # ── Windows: embed ICO into the executable via a resource script ──────────────
 if(WIN32)

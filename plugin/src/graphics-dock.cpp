@@ -18,6 +18,7 @@ with this program; if not, see <https://www.gnu.org/licenses/>.
 
 #include "graphics-dock.h"
 #include "engine/element_image.h"
+#include "engine/element_text.h"
 #include "engine/script.h"
 #include "engine/uuid.h"
 #include "icons.h"
@@ -35,6 +36,7 @@ with this program; if not, see <https://www.gnu.org/licenses/>.
 #include <QFileDialog>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QMenu>
 #include <QMessageBox>
 #include <QProcess>
 #include <QPushButton>
@@ -77,13 +79,15 @@ std::string sanitizeForPath(const std::string& name)
 // Single by-extension construction point for every IDataSource the dock (or
 // the app-level Data Sources tab, via onAppSettingsClicked's wired signals)
 // creates. May throw; see tryMakeDataSource for the reporting wrapper.
-std::unique_ptr<IDataSource> makeDataSource(const std::string& path)
+// `values` are the saved script property values; only a script uses them.
+std::unique_ptr<IDataSource> makeDataSource(const std::string& path,
+                                            const nlohmann::json& values = nlohmann::json::object())
 {
     std::string ext = std::filesystem::path(path).extension().string();
     if (ext == ".csv")
         return std::make_unique<CsvFileDataSource>(path);
     if (ext == ".lua")
-        return std::make_unique<ScriptDataSource>(path);
+        return std::make_unique<ScriptDataSource>(path, values);
     return std::make_unique<JsonFileDataSource>(path);
 }
 
@@ -91,12 +95,13 @@ std::unique_ptr<IDataSource> makeDataSource(const std::string& path)
 // returns nullptr (having already reported) instead of throwing, so callers
 // read as a plain guard. `verb` is lowercase and used in both the title and
 // the body ("load" / "reload").
-std::unique_ptr<IDataSource> tryMakeDataSource(QWidget* parent, const std::string& path,
-                                               const QString& verb)
+std::unique_ptr<IDataSource>
+tryMakeDataSource(QWidget* parent, const std::string& path, const QString& verb,
+                  const nlohmann::json& values = nlohmann::json::object())
 {
     QString title = QString("Failed to %1 Data Source").arg(verb[0].toUpper() + verb.mid(1));
     try {
-        return makeDataSource(path);
+        return makeDataSource(path, values);
     } catch (const std::exception& e) {
         QMessageBox::critical(parent, title, QString("Could not %1:\n%2").arg(verb, e.what()));
     } catch (...) {
@@ -253,7 +258,7 @@ GraphicsDockWidget::GraphicsDockWidget(QWidget* parent, std::string configDir)
     m_table->setHorizontalHeaderLabels({"Title", ""});
     m_table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
     m_table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Fixed);
-    m_table->horizontalHeader()->resizeSection(1, 160);
+    m_table->horizontalHeader()->resizeSection(1, 136);
     m_table->verticalHeader()->setVisible(false);
     m_table->verticalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
     m_table->setSelectionMode(QAbstractItemView::NoSelection);
@@ -284,7 +289,7 @@ void GraphicsDockWidget::addTitleRow(std::unique_ptr<TitleRow> row)
 
     m_table->setItem(rowIdx, 0, new QTableWidgetItem(rowDisplayName(row.get())));
 
-    // Actions cell: [Toggle In/Out] [Settings] [Reload] [Remove]
+    // Actions cell: [Toggle In/Out] [Menu: Settings, Reload, Remove]
     auto* actions = new QWidget();
     auto* hbox = new QHBoxLayout(actions);
     hbox->setContentsMargins(2, 2, 2, 2);
@@ -294,20 +299,22 @@ void GraphicsDockWidget::addTitleRow(std::unique_ptr<TitleRow> row)
     toggleBtn->setStyleSheet(kStyleIn);
     hbox->addWidget(toggleBtn, 1);
 
-    auto* settingsBtn = makeIconButton(Icons16::Navigation_Settings, "Settings...");
-    hbox->addWidget(settingsBtn);
-
-    auto* reloadBtn = makeIconButton(Icons16::Action_Refresh, "Reload from file");
-    hbox->addWidget(reloadBtn);
-
-    auto* removeBtn = makeIconButton(Icons16::Action_Trash, "Remove");
-    hbox->addWidget(removeBtn);
+    auto* menuBtn = makeIconButton(Icons16::Navigation_MenuDots, "More actions");
+    menuBtn->setPopupMode(QToolButton::InstantPopup);
+    menuBtn->setStyleSheet("QToolButton::menu-indicator { image: none; }");
+    auto* menu = new QMenu(menuBtn);
+    QAction* settingsAction = menu->addAction("Settings...");
+    QAction* reloadAction = menu->addAction("Reload from file");
+    menu->addSeparator();
+    QAction* removeAction = menu->addAction("Remove...");
+    menuBtn->setMenu(menu);
+    hbox->addWidget(menuBtn);
 
     m_table->setCellWidget(rowIdx, 1, actions);
 
     RowWidgets rw;
     rw.toggleBtn = toggleBtn;
-    rw.reloadBtn = reloadBtn;
+    rw.reloadAction = reloadAction;
     rw.isIn = false;
     m_rowWidgets.push_back(rw);
 
@@ -321,19 +328,19 @@ void GraphicsDockWidget::addTitleRow(std::unique_ptr<TitleRow> row)
             onToggle(r);
     });
 
-    connect(settingsBtn, &QToolButton::clicked, this, [this, rowPtr]() {
+    connect(settingsAction, &QAction::triggered, this, [this, rowPtr]() {
         int r = rowIndexFor(rowPtr);
         if (r >= 0)
             onDataSource(r);
     });
 
-    connect(reloadBtn, &QToolButton::clicked, this, [this, rowPtr]() {
+    connect(reloadAction, &QAction::triggered, this, [this, rowPtr]() {
         int r = rowIndexFor(rowPtr);
         if (r >= 0)
             onReloadTitle(r);
     });
 
-    connect(removeBtn, &QToolButton::clicked, this, [this, rowPtr]() {
+    connect(removeAction, &QAction::triggered, this, [this, rowPtr]() {
         int r = rowIndexFor(rowPtr);
         if (r >= 0)
             onRemoveTitle(r);
@@ -403,7 +410,7 @@ void GraphicsDockWidget::applyRowState(int row, bool isIn)
 
     auto& rw = m_rowWidgets[row];
     rw.isIn = isIn;
-    rw.reloadBtn->setEnabled(!isIn);
+    rw.reloadAction->setEnabled(!isIn);
 
     if (!isIn) {
         rw.toggleBtn->setText(" In");
@@ -646,10 +653,10 @@ void GraphicsDockWidget::onDataSource(int row)
                     if (rowIndexFor(rowPtr) >= 0)
                         onManualDataSourceRequest(rowPtr, QString());
                 });
-        connect(rw.settingsDialog, &TitleSettingsDialog::manualSourceEditRequested, this,
+        connect(rw.settingsDialog, &TitleSettingsDialog::dataSourceEditRequested, this,
                 [this, rowPtr](const QString& id) {
                     if (rowIndexFor(rowPtr) >= 0)
-                        onManualDataSourceRequest(rowPtr, id);
+                        editDataSource(rowPtr, id);
                 });
     }
 
@@ -660,11 +667,24 @@ void GraphicsDockWidget::onDataSource(int row)
 
 void GraphicsDockWidget::onManualDataSourceRequest(TitleRow* rowPtr, const QString& id)
 {
-    // Collect this title's element ids under g_scene_mutex, then release the
+    const bool editing = !id.isEmpty();
+
+    // From the Data Sources tab there is no title; borrow the element names
+    // of the first title bound to this source, if any.
+    if (!rowPtr && editing) {
+        auto it = std::find_if(m_rows.begin(), m_rows.end(),
+                               [&](const auto& r) { return r->dataSourceId == id.toStdString(); });
+        if (it != m_rows.end())
+            rowPtr = it->get();
+    }
+
+    // Collect this title's text and image element ids (and, for a new source,
+    // each text element's current text) under g_scene_mutex, then release the
     // lock before doing anything else — a modal dialog must never be opened
     // while it's held (see CLAUDE.md's locking rules).
     QStringList textIds, imageIds;
-    {
+    QStringList textValues;
+    if (rowPtr) {
         std::lock_guard<std::mutex> lock(g_scene_mutex);
         if (rowPtr->title) {
             // elements[0] is always the auto-created root (title.cpp) — it
@@ -672,16 +692,17 @@ void GraphicsDockWidget::onManualDataSourceRequest(TitleRow* rowPtr, const QStri
             auto& elements = rowPtr->title->elements;
             for (size_t i = 1; i < elements.size(); ++i) {
                 IElement* el = elements[i].get();
-                QString qid = QString::fromStdString(el->GetId());
-                if (dynamic_cast<ImageElement*>(el))
-                    imageIds << qid;
-                else
-                    textIds << qid;
+                if (auto* text = dynamic_cast<TextElement*>(el)) {
+                    textIds << QString::fromStdString(el->GetId());
+                    // With rich text on, `text` already holds markup; it is copied as is.
+                    textValues << QString::fromStdString(text->text);
+                } else if (dynamic_cast<ImageElement*>(el)) {
+                    imageIds << QString::fromStdString(el->GetId());
+                }
             }
         }
     }
 
-    const bool editing = !id.isEmpty();
     QString dlgName;
     QList<ManualColumnRow> dlgColumns;
     QList<QStringList> dlgRows;
@@ -708,10 +729,17 @@ void GraphicsDockWidget::onManualDataSourceRequest(TitleRow* rowPtr, const QStri
             }
             dlgRows.push_back(qrow);
         }
+    } else {
+        // New source: the title's name, one column per text element and one
+        // record with the current text. rowDisplayName takes the lock itself.
+        dlgName = rowDisplayName(rowPtr);
+        for (auto& textId : textIds)
+            dlgColumns.push_back({textId, false});
+        dlgRows.push_back(textValues);
     }
 
     ManualSourceDialog dialog(this);
-    dialog.setElementIds(textIds, imageIds);
+    dialog.setElements(textIds, imageIds);
     dialog.setTable(dlgName, dlgColumns, dlgRows);
 
     if (dialog.exec() != QDialog::Accepted)
@@ -726,8 +754,9 @@ void GraphicsDockWidget::onManualDataSourceRequest(TitleRow* rowPtr, const QStri
     // written to the pool or the config would land in the *next* context —
     // the same resurrection hazard clearTitles() already guards against for
     // the Data Sources tab's captured ids. Re-validate before touching
-    // anything, exactly as the connect lambdas do before calling in.
-    if (rowIndexFor(rowPtr) < 0)
+    // anything. Editing checks that the pool still resolves the id (below);
+    // creating checks that the row still exists.
+    if (!editing && rowIndexFor(rowPtr) < 0)
         return;
 
     ManualDataSource::Table table;
@@ -781,6 +810,45 @@ void GraphicsDockWidget::onManualDataSourceRequest(TitleRow* rowPtr, const QStri
     // re-selects this title's combo by findData(dataSourceId), so setting it
     // first is what makes the new source land there.
     refreshDataSourceUi();
+}
+
+void GraphicsDockWidget::editDataSource(TitleRow* rowPtr, const QString& id)
+{
+    IDataSource* src = g_scene.Pool().Get(id.toStdString());
+    if (dynamic_cast<ManualDataSource*>(src))
+        onManualDataSourceRequest(rowPtr, id);
+    else if (dynamic_cast<ScriptDataSource*>(src))
+        openScriptProperties(id);
+}
+
+void GraphicsDockWidget::openScriptProperties(const QString& id)
+{
+    QPointer<ScriptPropertiesDialog> dlg = m_scriptDialogs.value(id);
+    if (!dlg) {
+        dlg = new ScriptPropertiesDialog(id, this);
+        dlg->setAttribute(Qt::WA_DeleteOnClose);
+        connect(dlg, &ScriptPropertiesDialog::valuesChanged, this, &GraphicsDockWidget::saveConfig);
+        m_scriptDialogs.insert(id, dlg);
+    }
+    dlg->show();
+    dlg->raise();
+    dlg->activateWindow();
+}
+
+void GraphicsDockWidget::closeScriptDialog(const QString& id)
+{
+    QPointer<ScriptPropertiesDialog> dlg = m_scriptDialogs.take(id);
+    if (!dlg)
+        return;
+    dlg->close(); // flushes pending edits; valuesChanged still saves the current config
+    dlg->disconnect(this);
+    delete dlg;
+}
+
+void GraphicsDockWidget::closeScriptDialogs()
+{
+    for (const QString& id : m_scriptDialogs.keys())
+        closeScriptDialog(id);
 }
 
 void GraphicsDockWidget::onReloadTitle(int row)
@@ -875,8 +943,12 @@ void GraphicsDockWidget::saveConfig()
             continue;
         if (auto* manual = dynamic_cast<const ManualDataSource*>(src))
             cfg.dataSources.push_back(entryFromManualTable(id, manual->GetTable()));
-        else
-            cfg.dataSources.push_back({id, src->GetFilePath()});
+        else {
+            DataSourceEntry entry{id, src->GetFilePath()};
+            if (auto* script = dynamic_cast<const ScriptDataSource*>(src))
+                entry.properties = script->PropertyValues();
+            cfg.dataSources.push_back(std::move(entry));
+        }
     }
     for (auto& row : m_rows)
         cfg.titles.push_back({row->id, row->path, row->dataSourceId, row->duration});
@@ -899,6 +971,10 @@ std::string GraphicsDockWidget::computeConfigPath() const
 
 void GraphicsDockWidget::clearTitles()
 {
+    // Before the pool changes: a dialog flushing later would write into the
+    // next context's source and config.
+    closeScriptDialogs();
+
     for (auto& rw : m_rowWidgets) {
         if (rw.settingsDialog) {
             delete rw.settingsDialog;
@@ -994,7 +1070,7 @@ void GraphicsDockWidget::loadConfig()
         if (de.path.empty())
             continue;
         try {
-            auto src = makeDataSource(de.path);
+            auto src = makeDataSource(de.path, de.properties);
             src->SetId(de.id); // restore the persisted id before Add() keys the registry by it
             g_scene.Pool().Add(std::move(src));
         } catch (...) {
@@ -1076,6 +1152,12 @@ void GraphicsDockWidget::refreshDataSourceUi()
             QString display = QString::fromStdString(src->GetDisplayName());
             row.name = !display.isEmpty() ? display : displayNameForPath(row.path, "Data Source");
             row.reloadable = !row.path.isEmpty();
+            // A script declares its properties only after it has loaded, so
+            // every script that did not fail to load counts as editable; the
+            // properties dialog handles a script with none.
+            auto* script = dynamic_cast<ScriptDataSource*>(src);
+            row.editable =
+                dynamic_cast<ManualDataSource*>(src) || (script && !script->LoadFailed());
             row.broken = health.broken;
             row.brokenReason = health.reason;
             rows.push_back(row);
@@ -1119,6 +1201,9 @@ void GraphicsDockWidget::onAppSettingsClicked()
                     refreshDataSourceUi();
                 });
 
+        connect(m_settingsDialog, &SettingsDialog::dataSourceEditRequested, this,
+                [this](const QString& id) { editDataSource(nullptr, id); });
+
         connect(m_settingsDialog, &SettingsDialog::dataSourceReloadRequested, this,
                 [this](const QString& id) {
                     std::string idStr = id.toStdString();
@@ -1126,7 +1211,15 @@ void GraphicsDockWidget::onAppSettingsClicked()
                     if (!existing)
                         return; // removed from under us; nothing to reload
 
-                    auto ds = tryMakeDataSource(this, existing->GetFilePath(), "reload");
+                    // Carry the script's property values over to the new source,
+                    // including edits its dialog has not sent yet.
+                    if (auto dlg = m_scriptDialogs.value(id))
+                        dlg->apply();
+                    nlohmann::json values = nlohmann::json::object();
+                    if (auto* script = dynamic_cast<ScriptDataSource*>(existing))
+                        values = script->PropertyValues();
+
+                    auto ds = tryMakeDataSource(this, existing->GetFilePath(), "reload", values);
                     if (!ds)
                         return;
 
@@ -1138,6 +1231,8 @@ void GraphicsDockWidget::onAppSettingsClicked()
                     // inequality (not ordering), so it always reads as changed.
                     ds->SetId(idStr);
                     g_scene.Pool().Add(std::move(ds));
+                    if (auto dlg = m_scriptDialogs.value(id))
+                        dlg->rebuild();
                     refreshDataSourceUi();
                 });
 
@@ -1175,6 +1270,7 @@ void GraphicsDockWidget::onAppSettingsClicked()
                     if (answer != QMessageBox::Yes)
                         return;
 
+                    closeScriptDialog(id); // before the pool changes
                     g_scene.Pool().Remove(idStr);
 
                     {
