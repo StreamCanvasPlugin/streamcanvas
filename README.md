@@ -14,10 +14,23 @@ engine with Lua scripting on, the editor with it off.
 
 ## Releases
 
-| Product | Tag format | Workflow |
+The plugin and the editor share one version and one release. Push a `1.2.3` tag:
+
+```bash
+git tag 1.2.3 && git push origin 1.2.3
+```
+
+`.github/workflows/release.yaml` builds both and creates one draft release.
+Review the draft on GitHub and publish it.
+
+| Package | Plugin | Editor |
 |---|---|---|
-| Plugin | `1.2.3` | `.github/workflows/plugin-push.yaml` |
-| Editor | `editor-1.2.3` | `.github/workflows/editor-push.yaml` |
+| Windows | `stream-canvas-1.2.3-windows-x64.zip` | `stream-canvas-editor-1.2.3-windows-x64.zip` |
+| macOS | `stream-canvas-1.2.3-macos-arm64.pkg` | `stream-canvas-editor-1.2.3-macos.dmg` |
+| Linux | `stream-canvas-1.2.3-x86_64-linux-gnu.deb` | `stream-canvas-editor-1.2.3-linux-x86_64.AppImage` |
+
+Until 1.1.35 (plugin) and 1.3.2 (editor) they were released separately, and
+editor tags had an `editor-` prefix.
 
 The engine and editor were separate repositories until 2026-12. Their full
 history is kept here under `engine/` and `editor/`.

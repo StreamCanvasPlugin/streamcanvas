@@ -85,14 +85,14 @@ jobs:
             --plugin qt \
             --output appimage
 
-          mv "StreamCanvas_Editor"*.AppImage ${{ github.ref_name }}-linux-x86_64.AppImage
+          mv "StreamCanvas_Editor"*.AppImage stream-canvas-editor-${{ github.ref_name }}-linux-x86_64.AppImage
 
       - name: Upload Artifacts 📡
         if: fromJSON(needs.check-event.outputs.package)
         uses: actions/upload-artifact@v4
         with:
           name: editor-linux-x86_64-${{ needs.check-event.outputs.commitHash }}
-          path: editor/${{ github.ref_name }}-linux-x86_64.AppImage
+          path: editor/stream-canvas-editor-${{ github.ref_name }}-linux-x86_64.AppImage
 
   build-macos:
     name: Build (macOS) 🍏
@@ -131,14 +131,14 @@ jobs:
           : 'Package (DMG) 📀'
           if (( ${+RUNNER_DEBUG} )) setopt XTRACE
           macdeployqt build/stream-canvas-editor.app -dmg
-          mv build/stream-canvas-editor.dmg ${{ github.ref_name }}-macos.dmg
+          mv build/stream-canvas-editor.dmg stream-canvas-editor-${{ github.ref_name }}-macos.dmg
 
       - name: Upload Artifacts 📡
         if: fromJSON(needs.check-event.outputs.package)
         uses: actions/upload-artifact@v4
         with:
           name: editor-macos-${{ needs.check-event.outputs.commitHash }}
-          path: editor/${{ github.ref_name }}-macos.dmg
+          path: editor/stream-canvas-editor-${{ github.ref_name }}-macos.dmg
 
   build-windows:
     name: Build (Windows) 🪟
@@ -203,11 +203,11 @@ jobs:
           }
 
           Compress-Archive -Path $stagingDir `
-            -DestinationPath "${{ github.ref_name }}-windows-x64.zip"
+            -DestinationPath "stream-canvas-editor-${{ github.ref_name }}-windows-x64.zip"
 
       - name: Upload Artifacts 📡
         if: fromJSON(needs.check-event.outputs.package)
         uses: actions/upload-artifact@v4
         with:
           name: editor-windows-x64-${{ needs.check-event.outputs.commitHash }}
-          path: editor/${{ github.ref_name }}-windows-x64.zip
+          path: editor/stream-canvas-editor-${{ github.ref_name }}-windows-x64.zip

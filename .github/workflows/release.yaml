@@ -1,0 +1,66 @@
+name: Release
+run-name: ${{ github.ref_name }} release run 🚀
+
+# One tag builds the plugin and the editor and creates one draft release.
+on:
+  push:
+    tags:
+      - '[0-9]+.[0-9]+.[0-9]+'
+
+permissions:
+  contents: read
+
+jobs:
+  build-plugin:
+    name: Plugin 🧩
+    uses: ./.github/workflows/plugin-build.yaml
+    secrets: inherit
+
+  build-editor:
+    name: Editor 🖌️
+    uses: ./.github/workflows/editor-build.yaml
+
+  create-release:
+    name: Create Release 🛫
+    needs: [build-plugin, build-editor]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download Build Artifacts 📥
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Collect Packages and Checksums 🪪
+        run: |
+          : Collect Packages and Checksums 🪪
+          if [[ "${RUNNER_DEBUG}" ]]; then set -x; fi
+
+          # Artifact folders end with the commit hash. The separate debug symbol
+          # artifacts have a suffix after the hash, so they are not matched.
+          mkdir packages
+          mv artifacts/*-"${GITHUB_SHA:0:9}"/* packages/
+
+          cd packages
+          { echo '### Checksums'; sha256sum -- * | awk '{ print "    " $2 ": " $1 }'; } > ../CHECKSUMS.txt
+          cat ../CHECKSUMS.txt
+
+      - name: Create Release 🛫
+        uses: softprops/action-gh-release@9d7c94cfd0a1f3ed45544c887983e9fa900f0564
+        with:
+          draft: true
+          tag_name: ${{ github.ref_name }}
+          name: StreamCanvas ${{ github.ref_name }}
+          body_path: CHECKSUMS.txt
+          # Every pattern must match, so a missing package fails the release.
+          fail_on_unmatched_files: true
+          files: |
+            packages/stream-canvas-[0-9]*-windows-x64.zip
+            packages/stream-canvas-[0-9]*.pkg
+            packages/stream-canvas-[0-9]*.deb
+            packages/stream-canvas-[0-9]*.ddeb
+            packages/stream-canvas-[0-9]*-source.tar.xz
+            packages/stream-canvas-editor-*-windows-x64.zip
+            packages/stream-canvas-editor-*.dmg
+            packages/stream-canvas-editor-*.AppImage

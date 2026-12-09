@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
-project(stream-canvas-editor VERSION 0.1 LANGUAGES C CXX)
+include(${CMAKE_CURRENT_SOURCE_DIR}/../engine/cmake/version.cmake)
+project(stream-canvas-editor VERSION ${STREAMCANVAS_VERSION} LANGUAGES C CXX)
 
 include(cmake/CPM.cmake)
 
@@ -108,26 +109,8 @@ if (nlohmann_json_ADDED)
   target_include_directories(nlohmann_json INTERFACE ${nlohmann_json_SOURCE_DIR}/include)
 endif()
 
-# Resolve app version from the latest editor-* git tag (editor-1.3.0 -> 1.3.0);
-# fall back to project version. Bare tags belong to the plugin.
-find_package(Git QUIET)
-if(GIT_FOUND)
-    execute_process(
-        COMMAND ${GIT_EXECUTABLE} describe --tags --match "editor-*" --abbrev=0
-        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-        OUTPUT_VARIABLE APP_GIT_TAG
-        OUTPUT_STRIP_TRAILING_WHITESPACE
-        ERROR_QUIET
-    )
-    string(REGEX REPLACE "^editor-" "" APP_GIT_TAG "${APP_GIT_TAG}")
-endif()
-if(NOT APP_GIT_TAG OR APP_GIT_TAG STREQUAL "")
-    set(APP_GIT_TAG "${PROJECT_VERSION}")
-endif()
-message(STATUS "App version: ${APP_GIT_TAG}")
-
 target_include_directories(${PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-target_compile_definitions(${PROJECT_NAME} PRIVATE APP_VERSION="${APP_GIT_TAG}")
+target_compile_definitions(${PROJECT_NAME} PRIVATE APP_VERSION="${PROJECT_VERSION}")
 target_link_libraries(${PROJECT_NAME} PRIVATE
     Qt${QT_VERSION_MAJOR}::Widgets
     Qt${QT_VERSION_MAJOR}::Svg
@@ -167,7 +150,7 @@ endif()
 set_target_properties(${PROJECT_NAME} PROPERTIES
     ${BUNDLE_ID_OPTION}
     MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION}
-    MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}
+    MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION}
     MACOSX_BUNDLE_ICON_FILE app.icns
     MACOSX_BUNDLE TRUE
     WIN32_EXECUTABLE TRUE
