@@ -23,7 +23,7 @@ All sources live at repo root (no `src/` subdirectory):
 - `spatial.h/cpp` — `Spatial : IElement` — adds bounds, rotation, shear, world-position tracking
 - `visual_element.h/cpp` — `VisualElement : Spatial` — common rendering (shadow, clip, opacity group, children, data-change animation); pure virtual `RenderContent`
 - `element_rectangle.h/cpp` — `RectangleElement : VisualElement`
-- `element_text.h/cpp` — `TextElement : VisualElement`; also owns all text/font enums
+- `element_text.h/cpp` — `TextElement : VisualElement`; also owns all text/font enums and `ParseMarkup` (rich text)
 - `element_image.h/cpp` — `ImageElement : VisualElement`
 - `element_qr.h/cpp` — `QrElement : VisualElement`
 - `render_util.h/cpp` — `namespace render`: `RoundRect`, `LoadImageSurface`, `RenderDropShadow`, `RenderDropShadowFromSurface` (box-blur shadow pipeline; both accept an optional `Transform`)
@@ -108,6 +108,15 @@ IElement          (element.h)     — id, parent/child tree, virtual Render/Appl
 
 **Threading** — a `Scene` and its `Title`s are single-threaded: `Scene::Tick`/`Render`/`AddTitle`/`RemoveTitle` and any direct `Title` call belong to the same (host render) thread. `DataPool`'s mutex protects only its own registry and caches, so a host UI thread may still `Add`/`Remove` sources; the two paths that must never hold it across a slow call — `DataBlocking()`'s fetch and source destruction — are documented above.
 
+## Rich text
+
+`TextElement::richText` (default `false`) makes `text` Pango markup, e.g. `Final <span weight="700" foreground="#ff0000">score</span>`. `ApplyContent` is unchanged, so markup in a data value works when the element's switch is on. With the switch off, `<` and `&` are drawn literally.
+
+- `static bool ParseMarkup(markup, plain, PangoAttrList** attrs)` wraps `pango_parse_markup` and keeps only weight, style, underline, strikethrough, foreground and foreground alpha. Tags for other attributes (size, font) have no effect. On failure it returns `false`, `plain = markup`, `*attrs = nullptr`. The caller unrefs `*attrs`. A failed parse draws the raw value as plain text (`AT&T` works, `<b>AT&T</b>` shows its tags; the right value is `<b>AT&amp;T</b>`).
+- `BuildLayout` parses first, then applies the case transform to the plain text. The transform changes ASCII bytes only and keeps the byte length, so the attribute byte offsets stay valid. Keep that property if the transform changes.
+- The element's base underline, strikethrough and letter spacing are inserted before the markup attributes, so the markup wins. Parts with no color use the element fill, including gradients. An element with no fill draws no text.
+- File format (schema 1.2): a rich element saves its plain text in `text` and the markup in `text_markup`. On load, `text_markup` sets `richText = true` and `text` to the markup. If the markup's plain text differs from the file's `text`, an older editor changed `text`. The loader then uses `text`, escaped, and discards the markup.
+
 ## .ogt file format
 
 Each Title is saved as a `.ogt` file — a ZIP archive with this layout:
@@ -133,7 +142,7 @@ On `Title::Save`: all referenced asset files (whether `@`-prefixed or local path
 
 ```json
 {
-  "schema_version": { "major": 1, "minor": 1 },
+  "schema_version": { "major": 1, "minor": 2 },
   "version": 1,
   "id": "9f2c41e8-3b7a-4c1d-8e55-1a2b3c4d5e6f",
   "name": "lower_third",
@@ -167,6 +176,7 @@ The root element (`"__root"`) is **not** serialized. Elements without a `parent`
 | `ellipsize` | string | `"none"`, `"start"`, `"middle"`, `"end"` |
 | `wrap` | string | `"word"`, `"char"`, `"word_char"` |
 | `text_transform` | string | `"none"`, `"capitalize"`, `"uppercase"`, `"lowercase"` |
+| `text_markup` | string | Pango markup of a rich text element (schema 1.2). `text` then holds the plain text. See "Rich text" below |
 | `line_spacing` | float | Extra pixels between lines (default 0); maps to `pango_layout_set_spacing` |
 | `letter_spacing` | float | Pixels between characters (default 0); maps to `pango_attr_letter_spacing_new` |
 | `shear_x` | float | Horizontal shear factor (default 0) |
@@ -183,7 +193,7 @@ The root element (`"__root"`) is **not** serialized. Elements without a `parent`
 `.ogt` files carry a schema version so a plugin/editor can safely open a file written
 by a *different* version of the engine. The policy lives in `title.cpp`.
 
-**Version constants** — `kOgtSchemaMajor` / `kOgtSchemaMinor` (currently **1.1**).
+**Version constants** — `kOgtSchemaMajor` / `kOgtSchemaMinor` (currently **1.2**).
 - `Save` writes `"schema_version": { "major": M, "minor": m }` and also a legacy
   `"version": M` int for readers that predate the major/minor split.
 - `Load` reads `schema_version` when present, else falls back to the legacy `version`
@@ -225,6 +235,8 @@ transforms the JSON in place from one version to the next). Current steps:
   human-readable name, and now holds the Title's uuid. The step detects a pre-1.1 file by
   the *shape* of `"id"` (anything that isn't a v4 uuid is a legacy name), moves it to
   `"name"`, and generates a uuid — so it stays correct even if applied twice.
+
+Schema 1.2 added `text_markup` (additive, so it needs no migration step). Older readers keep it in `extra` and show the plain `text`.
 
 To add a migration: append a step keyed by the source version that walks the JSON
 (recursing into `elements` and their children for element-field changes) and rewrites it
@@ -288,6 +300,24 @@ end
 - Both cap recursion at `kMaxDepth` (200). Note nlohmann's own parser depth is unbounded, so a pathologically deep JSON document can still exhaust the stack inside `json.decode`.
 
 `tests/test_script_data_parse.cpp` covers both tables; the assertions themselves live in Lua and come back as a record, which doubles as the end-to-end proof that a script can parse a payload straight into engine records.
+
+### Script properties
+
+A script declares settings in the global `_properties` (a list of tables). Types: `string`, `number`, `slider`, `boolean`, `file`, `choice`, `button`. The field table per type is in `README.md`.
+
+| Member | Purpose |
+|---|---|
+| `ScriptDataSource(path, values)` | `values` is the saved JSON object, needed before the first fetch |
+| `Properties()` | Copy of the declarations (`ScriptProperty`). Empty until the load finished |
+| `PropertyValues()` / `SetPropertyValues(json)` | Read and replace the saved values. A non-object becomes `{}` |
+| `PressButton(name)` | Queue the button's `on_click` |
+
+- `m_propMutex` guards `m_properties` and `m_values`. The Lua state is still used only by the worker thread. Button functions live in `m_buttons`, a worker-only map declared after `L`, so they are destroyed before it.
+- Startup order on the worker: run the script, register `trigger_out` and `scene`, parse `_properties`, set the global `properties`, call `_on_properties_changed` once, then the first fetch. `properties` is therefore not available at load time.
+- Parsing throws `sol::error` on an invalid declaration, so the existing load-failure path reports it (`_properties[2]: unknown type 'foo'`). Lua fields are type-checked before they are read. Declarations are published under the mutex only after all of them parsed.
+- `SetPropertyValues` stores the values and queues a `PropertiesChanged` job. `PressButton` queues a `Button` job. In one batch the worker applies the properties once, at the first property job, so a later button or trigger job sees them. After property or button jobs it does exactly one fetch, through the `fetchRequested` path.
+- When the load failed the worker has exited. `PropertyValues()` still returns the stored values, and the two setters stop queueing jobs, so the queue cannot grow.
+- Values reach Lua through `CoerceValue`: a wrong type or an unknown choice uses the default, numbers are clamped, and `decimals == 0` is pushed as an integer. Saved values with no declaration are kept, so a script that fails to load for a while does not lose its settings.
 
 ## Conventions
 

@@ -35,6 +35,7 @@ struct DataSourceRow {
     QString name; // display name: GetDisplayName(), or a path-derived fallback
     bool reloadable{
         true};            // false for a source with no file behind it — reloading it is meaningless
+    bool editable{false}; // a custom (manual) source, or a script that may declare properties
     bool broken{false};   // file gone, or (for a script) failed to load/parse
     QString brokenReason; // tooltip text explaining why; empty when !broken
 };
@@ -53,6 +54,7 @@ public:
 signals:
     void editorPathChanged(const QString& path);
     void dataSourceAddRequested(const QString& path); // a not-yet-registered source has no id
+    void dataSourceEditRequested(const QString& id);
     void dataSourceReloadRequested(const QString& id);
     void dataSourceRemoveRequested(const QString& id);
 

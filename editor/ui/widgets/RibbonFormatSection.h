@@ -8,6 +8,8 @@
 #include <string>
 
 class TitleDocument;
+class VisualElement;
+class QTextCharFormat;
 class SARibbonBar;
 class SARibbonCategory;
 class QDoubleSpinBox;
@@ -18,7 +20,7 @@ class QCheckBox;
 class QToolButton;
 class QAction;
 class QDialog;
-class QPlainTextEdit;
+class QTextEdit;
 class ColorPicker;
 class PaintEditor;
 class PaintPickerWidget;
@@ -93,6 +95,7 @@ private slots:
 
     // Shared text content slot (Text and QrCode elements)
     void onContentChanged();
+    void onRichTextToggled(bool on);
 
 private:
     void buildElementTab(SARibbonBar* ribbon);
@@ -101,6 +104,10 @@ private:
     void buildImageTab(SARibbonBar* ribbon);
     void buildQrTab(SARibbonBar* ribbon);
     void openContentEditor(const QString& title);
+    void loadContentDialog(const VisualElement& el);
+    QTextCharFormat selectedCharFormat() const;
+    void updateRichToolbar();
+    void applyCharFormat(const QTextCharFormat& fmt);
 
     QPixmap makePaintSwatch(const Paint& paint, QSize size = QSize(36, 20));
     void updateFillSwatch();
@@ -225,9 +232,19 @@ private:
     QDoubleSpinBox* m_charSpacing{nullptr};
 
     // Shared text content editor
-    QDialog*        m_contentDialog{nullptr};
-    QPlainTextEdit* m_contentEdit{nullptr};
-    int             m_contentSavedCursor{0};
+    QDialog*     m_contentDialog{nullptr};
+    QTextEdit*   m_contentEdit{nullptr};
+    QWidget*     m_richBar{nullptr};        // hidden for QR elements
+    QCheckBox*   m_richSwitch{nullptr};
+    QWidget*     m_richControls{nullptr};   // disabled while rich text is off
+    QComboBox*   m_richWeight{nullptr};
+    QToolButton* m_richItalic{nullptr};
+    QToolButton* m_richUnderline{nullptr};
+    QToolButton* m_richStrike{nullptr};
+    QToolButton* m_richColorBtn{nullptr};
+    std::string  m_contentId;               // element, mode and text the dialog currently shows
+    bool         m_contentRich{false};
+    QString      m_contentText;
 
     // Focus restoration for non-modal Qt::Tool popup dialogs
     QPointer<QWidget> m_focusBeforeFillGradDlg;

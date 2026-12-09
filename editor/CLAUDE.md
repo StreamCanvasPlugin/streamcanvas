@@ -12,6 +12,8 @@ cmake --build build -j$(nproc)
 ./build/stream-canvas-editor
 ```
 
+Console tests: configure with `-DEDITOR_BUILD_TESTS=ON`, then `ctest --test-dir build`.
+
 Qt Creator uses `build/Desktop-Debug` kit preset. QtAwesome is fetched by CPM at configure time.
 
 ## Adding a new source file
@@ -44,6 +46,8 @@ See `../engine/CLAUDE.md` for full engine type reference.
   - `AddElementCmd` / `RemoveElementCmd` — serialize to JSON (via `insertElementFromJson`/`TitleDocument::elementToJson`) for safe undo storage.
   - `MoveElementCmd` — reorder within vector.
 
+- **`RichText`** (`model/RichText.h/.cpp`) — `toMarkup(QTextDocument)` and `setMarkup(QTextDocument&, markup)` convert between Pango markup and a document. Pango attribute indexes are UTF-8 byte offsets and cursor positions are UTF-16 units, so reading converts between them. Writing emits `<span>` only for explicitly set properties.
+
 ### UI layer (`ui/`)
 
 Property panel widgets (pure code, no `.ui` files):
@@ -58,7 +62,7 @@ Property panel widgets (pure code, no `.ui` files):
 
 - **`CanvasWidget`** — Cairo-backed canvas. Title dimensions from `m_doc->title().width/height`. Surface recreated in `onDocumentChanged()` on dimension change. Shift = aspect-ratio resize; Ctrl = center-scale resize on corner handles.
 - **`TitleTreeView`** — Hierarchical Title → Elements (flat, no separate graphic tier). Sorted descending by `zOrder` (highest = top). Drag-and-drop updates `zOrder` via undo commands, not vector moves.
-- **`RibbonFormatSection`** — contextual ribbon tabs: "Element", "Style", "Text" (text elements only), "Image" (image elements only), "QR Code" (QR elements only). Tabs shown/hidden in `MainWindow::onSelectionChanged` based on element type. Shared `m_contentDialog` / `m_contentEdit` used for both Text ("Edit Text…") and QrCode ("Edit Content…") — title set on open, cursor position saved in `m_contentSavedCursor` and restored after every `setPlainText` to prevent caret reset. Emits `deleteElementRequested` signal.
+- **`RibbonFormatSection`** — contextual ribbon tabs: "Element", "Style", "Text" (text elements only), "Image" (image elements only), "QR Code" (QR elements only). Tabs shown/hidden in `MainWindow::onSelectionChanged` based on element type. Shared `m_contentDialog` / `m_contentEdit` used for both Text ("Edit Text…") and QrCode ("Edit Content…") — the dialog is a `QTextEdit` (rich paste off) with a toolbar for text elements: Rich text switch, weight, italic, underline, strikethrough, color, clear formatting. The toolbar is hidden for QR and its formatting controls are disabled while `TextElement::richText` is off. `loadContentDialog()` reloads the dialog only when the element, the rich mode or the text changed outside the dialog, so a format click keeps the selection; the caret position is clamped and restored after a reload. The Rich text switch pushes `richText` and `text` as one undo macro. Emits `deleteElementRequested` signal.
 - **`PaintPickerWidget`** — compact fill/stroke picker for ribbon dropdown menus. Shows "No Styling" button, brand colors grid, inline ColorPicker, and "More Options…" button opening the full `PaintEditor` dialog.
 - **`BrandColorSwatchGrid`** — grid of brand color swatches. Two modes: `Full` (editable, in `PaintEditor`) and `Compact` (read-only, in `PaintPickerWidget`).
 - **`CornerRadiusButton`** — compact button for editing corner radii inline in the ribbon.

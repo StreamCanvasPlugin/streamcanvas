@@ -20,14 +20,17 @@ with this program; if not, see <https://www.gnu.org/licenses/>.
 
 #include "app-config.h"
 #include "app-settings.h"
+#include "script-properties-dialog.h"
 #include "settings-dialog.h"
 #include "shared-title.h"
 #include "title-settings-dialog.h"
 
+#include <QAction>
+#include <QHash>
+#include <QPointer>
 #include <QPushButton>
 #include <QTableWidget>
 #include <QTimer>
-#include <QToolButton>
 #include <QVBoxLayout>
 #include <QWidget>
 
@@ -37,7 +40,7 @@ with this program; if not, see <https://www.gnu.org/licenses/>.
 
 struct RowWidgets {
     QPushButton* toggleBtn{nullptr};
-    QToolButton* reloadBtn{nullptr};
+    QAction* reloadAction{nullptr}; // in the three-dots menu
     TitleSettingsDialog* settingsDialog{nullptr};
     bool isIn{false};
     // True for the span of onToggle's off-thread DataBlocking call. Owned by
@@ -51,8 +54,8 @@ struct RowWidgets {
     QString brokenReason;
 };
 
-// Flat dock widget: one row per loaded title, with a toggle In/Out button,
-// a per-title settings button, and a remove button.
+// Flat dock widget: one row per loaded title, with a toggle In/Out button
+// and a three-dots menu (settings, reload, remove).
 class GraphicsDockWidget : public QWidget {
     Q_OBJECT
 public:
@@ -116,13 +119,26 @@ private:
     // stem of row->path. Takes g_scene_mutex itself to read the name; must
     // NOT be called with it already held.
     QString rowDisplayName(TitleRow* row) const;
-    // Services both TitleSettingsDialog::manualSourceCreateRequested (empty
-    // `id`) and manualSourceEditRequested (`id` of the bound ManualDataSource)
-    // for the title at `rowPtr`. Collects rowPtr's element ids under
-    // g_scene_mutex, releases the lock, runs a ManualSourceDialog modally,
-    // and on acceptance either registers a new ManualDataSource and rebinds
-    // rowPtr to it (create) or overwrites the existing one's table (edit).
+    // Services TitleSettingsDialog::manualSourceCreateRequested (empty `id`)
+    // and the edit of a ManualDataSource (`id`) for the title at `rowPtr`.
+    // `rowPtr` may be nullptr when editing from the Data Sources tab; the
+    // first title bound to `id` then supplies the element names. Collects the
+    // element ids under g_scene_mutex, releases the lock, runs a
+    // ManualSourceDialog modally, and on acceptance either registers a new
+    // ManualDataSource and rebinds rowPtr to it (create) or overwrites the
+    // existing one's table (edit).
     void onManualDataSourceRequest(TitleRow* rowPtr, const QString& id);
+    // Serves both pen buttons (title dialog and Data Sources tab). Opens the
+    // table editor for a ManualDataSource and the properties dialog for a
+    // ScriptDataSource. `rowPtr` is nullptr from the Data Sources tab.
+    void editDataSource(TitleRow* rowPtr, const QString& id);
+    // At most one ScriptPropertiesDialog per source id.
+    void openScriptProperties(const QString& id);
+    // Flushes the dialog's pending edits, then deletes it. Detached from the
+    // dock first, so nothing it does afterwards can reach saveConfig(). Call
+    // BEFORE the pool changes (removal, clearTitles).
+    void closeScriptDialog(const QString& id);
+    void closeScriptDialogs();
 
     QTableWidget* m_table{nullptr};
     // Stable addresses matter here: dialogs (TitleSettingsDialog::m_row) and
@@ -133,6 +149,7 @@ private:
     // dialog before erasing).
     std::vector<std::unique_ptr<TitleRow>> m_rows;
     std::vector<RowWidgets> m_rowWidgets;
+    QHash<QString, QPointer<ScriptPropertiesDialog>> m_scriptDialogs;
     std::string m_configDir;
     std::string m_configPath;
     bool m_loading{false};

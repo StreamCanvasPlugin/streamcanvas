@@ -54,6 +54,7 @@ public:
     } font{};
 
     std::string text;
+    bool richText{false}; // text holds Pango markup
 
     struct TextStyle {
         bool autoScale{false};
@@ -67,6 +68,13 @@ public:
     } textStyle{};
 
     void ApplyContent(const std::string& value) override { text = value; }
+
+    // Parses Pango markup into plain text and the supported attributes (weight,
+    // style, underline, strikethrough, foreground, foreground alpha).
+    // On success *attrs is a non-null list the caller unrefs (empty when no
+    // supported attribute is present). attrs may be nullptr.
+    // On failure returns false, plain = markup and *attrs = nullptr.
+    static bool ParseMarkup(const std::string& markup, std::string& plain, PangoAttrList** attrs);
 
 protected:
     void RenderContent(cairo_t* ctx) const override;

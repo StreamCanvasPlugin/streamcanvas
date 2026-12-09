@@ -103,6 +103,24 @@ t.Tick(dt);
 t.Render(cairo_ctx);
 ```
 
+## Rich text
+
+A `TextElement` with `richText = true` treats `text` as Pango markup, for example `Final <span weight="700" foreground="#ff0000">score</span>`. Data values can carry markup the same way when the element's switch is on. With the switch off, `<` and `&` are drawn as typed.
+
+| Markup | Effect |
+|---|---|
+| `<b>`, `weight` | Weight |
+| `<i>`, `style` | Italic |
+| `<u>`, `underline` | Underline |
+| `<s>`, `strikethrough` | Strikethrough |
+| `foreground` (or `color`), `alpha` / `fgalpha` | Solid color and its opacity |
+
+All other tags and attributes are ignored, so size and font tags have no effect. Text parts with no color use the element's fill, including gradients. Text must be valid markup: write `&amp;` and `&lt;` for `&` and `<`. If parsing fails, the raw value is drawn as plain text, so `AT&T` is correct but `<b>AT&T</b>` shows its tags (write `<b>AT&amp;T</b>`).
+
+`TextElement::ParseMarkup(markup, plain, &attrs)` returns the plain text and the supported attributes. On failure it returns `false`, sets `plain = markup` and `attrs = nullptr`. The caller unrefs `attrs`.
+
+In `title.json` (schema 1.2), a rich element writes its plain text in `text` and its markup in `text_markup`. Older versions show the unstyled `text`. On load, `text_markup` turns rich text on. If its plain text differs from `text`, an older editor changed the text: the loader then uses `text` (escaped) and drops the markup.
+
 ## Title state machine
 
 ```
@@ -168,3 +186,40 @@ end
 ```
 
 `json.decode`/`json.encode` and `xml.decode` return `nil, errmsg` on failure rather than raising, so a malformed payload is a branch, not a script error. `xml.decode` produces plain Lua tables (`{ name, attr, text, children }`), so a node stays valid after the call returns.
+
+### Script properties
+
+A script can declare settings. The host builds a form from `ScriptDataSource::Properties()` and stores the values.
+
+```lua
+_properties = {
+  { name = "minutes", type = "number",  label = "Duration", default = 5,
+    min = 0, max = 120, step = 1, decimals = 0, suffix = " min" },
+  { name = "speed",   type = "slider",  min = 0, max = 1, step = 0.1, default = 0.5 },
+  { name = "start",   type = "string",  default = "10:00", mask = "99:99" },
+  { name = "team",    type = "string",  pattern = "^[A-Z]{3}$", placeholder = "ABC" },
+  { name = "logo",    type = "file",    filter = "Images (*.png *.jpg)" },
+  { name = "loop",    type = "boolean", default = false },
+  { name = "side",    type = "choice",  options = { "home", "away" }, default = "home" },
+  { name = "reset",   type = "button",  label = "Reset timer", on_click = function() end },
+}
+
+function _on_properties_changed() end   -- optional
+function _get_data() return { { time = properties.minutes } } end
+```
+
+- `name` and `type` are required. `label` defaults to `name`. Every type accepts `tooltip`. `number` and `slider` accept `prefix` and `suffix`.
+- `number` defaults: `min` -1e9, `max` 1e9, `step` 1. `slider` defaults: `min` 0, `max` 100.
+- `decimals` defaults to 0 when `step`, `default`, `min` and `max` are all whole numbers, else 2. With `decimals = 0` the value reaches Lua as an integer.
+- Missing defaults: `""` (string, file), `false`, the minimum clamped to 0 (number, slider), the first option (choice).
+- The global `properties` holds the saved values (buttons excluded). It is set after the script file runs and before the first `_get_data`, so it is not available at load time. A saved value of the wrong type, or a choice that is not an option, is replaced by the default. Numbers are clamped.
+- `_on_properties_changed` runs once after load and after every change. A change also triggers one immediate fetch. A button press runs `on_click`, then also fetches once.
+- An invalid declaration (missing or duplicate name, unknown type, `max <= min`, `step <= 0`, empty `options`, a button without `on_click`, a field of the wrong type) fails the load. `GetLoadError()` names the entry, for example `_properties[2]: unknown type 'foo'`.
+
+```cpp
+ScriptDataSource src("timer.lua", savedValues);  // values: JSON object keyed by name
+auto declarations = src.Properties();            // empty until the script has loaded
+src.SetPropertyValues(newValues);                // applied on the worker thread
+src.PressButton("reset");
+auto values = src.PropertyValues();              // saved values, also those with no declaration
+```

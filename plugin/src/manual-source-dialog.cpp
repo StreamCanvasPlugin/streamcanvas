@@ -20,21 +20,26 @@ with this program; if not, see <https://www.gnu.org/licenses/>.
 #include "icons.h"
 #include "ui-util.h"
 
-#include <QComboBox>
-#include <QCompleter>
+#include <QCheckBox>
 #include <QDialogButtonBox>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
-#include <QLabel>
+#include <QImageReader>
 #include <QSignalBlocker>
-#include <QSplitter>
+#include <QSizePolicy>
 #include <QVBoxLayout>
+#include <QWidgetAction>
+
+namespace {
+constexpr int kThumbSize = 32;
+}
 
 ManualSourceDialog::ManualSourceDialog(QWidget* parent) : QDialog(parent)
 {
-    setWindowTitle("Manual Data Source");
+    setWindowTitle("Custom Data Source");
     setMinimumSize(640, 480);
     setWindowFlags(windowFlags() | Qt::Window);
 
@@ -42,134 +47,97 @@ ManualSourceDialog::ManualSourceDialog(QWidget* parent) : QDialog(parent)
     layout->setContentsMargins(8, 8, 8, 8);
     layout->setSpacing(6);
 
-    // ── Name ─────────────────────────────────────────────────────────────
+    // -- Name ---------------------------------------------------------------
     auto* form = new QFormLayout();
     m_nameEdit = new QLineEdit();
     form->addRow(new QLabel("Name:"), m_nameEdit);
     layout->addLayout(form);
 
-    auto* splitter = new QSplitter(Qt::Vertical);
-    layout->addWidget(splitter, 1);
+    // -- Toolbar: Elements menu and record buttons ----------------------------
+    auto* toolbar = new QHBoxLayout();
+    toolbar->addWidget(new QLabel("Records"));
+    toolbar->addStretch();
 
-    // ── Columns ──────────────────────────────────────────────────────────
-    auto* columnsPane = new QWidget();
-    auto* columnsLayout = new QVBoxLayout(columnsPane);
-    columnsLayout->setContentsMargins(0, 0, 0, 0);
-    columnsLayout->setSpacing(4);
+    m_elementsMenu = new QMenu(this);
+    m_elementsBtn = new QToolButton();
+    m_elementsBtn->setText("Elements");
+    m_elementsBtn->setToolTip("Choose which elements have a column");
+    m_elementsBtn->setPopupMode(QToolButton::InstantPopup);
+    m_elementsBtn->setMenu(m_elementsMenu);
+    toolbar->addWidget(m_elementsBtn);
 
-    auto* columnsHeader = new QHBoxLayout();
-    columnsHeader->addWidget(new QLabel("Columns"));
-    columnsHeader->addStretch();
-    m_columnAddBtn = makeIconButton(Icons16::Action_Plus, "Add column");
-    m_columnRemoveBtn = makeIconButton(Icons16::Action_Trash, "Remove column");
-    m_columnUpBtn = makeIconButton(Icons16::Navigation_ArrowUp, "Move column up");
-    m_columnDownBtn = makeIconButton(Icons16::Navigation_ArrowDown, "Move column down");
-    columnsHeader->addWidget(m_columnAddBtn);
-    columnsHeader->addWidget(m_columnRemoveBtn);
-    columnsHeader->addWidget(m_columnUpBtn);
-    columnsHeader->addWidget(m_columnDownBtn);
-    columnsLayout->addLayout(columnsHeader);
+    m_addBtn = makeIconButton(Icons16::Action_Plus, "Add record");
+    m_duplicateBtn = makeIconButton(Icons16::Action_Duplicate, "Duplicate record");
+    m_removeBtn = makeIconButton(Icons16::Action_Trash, "Delete record");
+    m_upBtn = makeIconButton(Icons16::Navigation_ArrowUp, "Move record up");
+    m_downBtn = makeIconButton(Icons16::Navigation_ArrowDown, "Move record down");
+    for (QToolButton* b : {m_addBtn, m_duplicateBtn, m_removeBtn, m_upBtn, m_downBtn})
+        toolbar->addWidget(b);
+    layout->addLayout(toolbar);
 
-    connect(m_columnAddBtn, &QToolButton::clicked, this, &ManualSourceDialog::addColumn);
-    connect(m_columnRemoveBtn, &QToolButton::clicked, this,
-            &ManualSourceDialog::removeSelectedColumn);
-    connect(m_columnUpBtn, &QToolButton::clicked, this, [this]() { moveSelectedColumn(-1); });
-    connect(m_columnDownBtn, &QToolButton::clicked, this, [this]() { moveSelectedColumn(1); });
+    connect(m_addBtn, &QToolButton::clicked, this, &ManualSourceDialog::addRecord);
+    connect(m_duplicateBtn, &QToolButton::clicked, this, &ManualSourceDialog::duplicateRecord);
+    connect(m_removeBtn, &QToolButton::clicked, this, &ManualSourceDialog::removeRecord);
+    connect(m_upBtn, &QToolButton::clicked, this, [this]() { moveRecord(-1); });
+    connect(m_downBtn, &QToolButton::clicked, this, [this]() { moveRecord(1); });
 
-    m_columnsTable = new QTableWidget(0, 2);
-    m_columnsTable->setHorizontalHeaderLabels({"Element id", "Type"});
-    m_columnsTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
-    m_columnsTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
-    m_columnsTable->verticalHeader()->setVisible(false);
-    m_columnsTable->setSelectionBehavior(QAbstractItemView::SelectRows);
-    m_columnsTable->setSelectionMode(QAbstractItemView::SingleSelection);
-    // Both cells are QComboBoxes set via setCellWidget(), so there is nothing
-    // here for the base QTableWidgetItem edit machinery to trigger — leave
-    // the default edit triggers, they never fire.
-    columnsLayout->addWidget(m_columnsTable);
-
-    splitter->addWidget(columnsPane);
-
-    // ── Records ──────────────────────────────────────────────────────────
-    auto* recordsPane = new QWidget();
-    auto* recordsLayout = new QVBoxLayout(recordsPane);
-    recordsLayout->setContentsMargins(0, 0, 0, 0);
-    recordsLayout->setSpacing(4);
-
-    auto* recordsHeader = new QHBoxLayout();
-    recordsHeader->addWidget(new QLabel("Records"));
-    recordsHeader->addStretch();
-    m_recordAddBtn = makeIconButton(Icons16::Action_Plus, "Add record");
-    m_recordRemoveBtn = makeIconButton(Icons16::Action_Trash, "Remove record");
-    m_recordUpBtn = makeIconButton(Icons16::Navigation_ArrowUp, "Move record up");
-    m_recordDownBtn = makeIconButton(Icons16::Navigation_ArrowDown, "Move record down");
-    recordsHeader->addWidget(m_recordAddBtn);
-    recordsHeader->addWidget(m_recordRemoveBtn);
-    recordsHeader->addWidget(m_recordUpBtn);
-    recordsHeader->addWidget(m_recordDownBtn);
-    recordsLayout->addLayout(recordsHeader);
-
-    connect(m_recordAddBtn, &QToolButton::clicked, this, &ManualSourceDialog::addRecord);
-    connect(m_recordRemoveBtn, &QToolButton::clicked, this,
-            &ManualSourceDialog::removeSelectedRecord);
-    connect(m_recordUpBtn, &QToolButton::clicked, this, [this]() { moveSelectedRecord(-1); });
-    connect(m_recordDownBtn, &QToolButton::clicked, this, [this]() { moveSelectedRecord(1); });
+    // -- Records ------------------------------------------------------------
+    m_hint = new QLabel("Use the Elements menu to pick the columns of this table.");
+    m_hint->setAlignment(Qt::AlignCenter);
+    layout->addWidget(m_hint, 1);
 
     m_recordsTable = new QTableWidget(0, 0);
-    m_recordsTable->verticalHeader()->setVisible(false);
     m_recordsTable->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_recordsTable->setSelectionMode(QAbstractItemView::SingleSelection);
-    // The one editable table in this codebase — every other QTableWidget here
-    // is NoEditTriggers because it only ever displays host-owned data. This
-    // one *is* the operator's data entry surface, so text cells are edited
-    // in place.
-    m_recordsTable->setEditTriggers(QAbstractItemView::DoubleClicked |
-                                    QAbstractItemView::SelectedClicked |
+    m_recordsTable->verticalHeader()->setDefaultSectionSize(kThumbSize + 6);
+    m_recordsTable->horizontalHeader()->setDefaultSectionSize(180);
+    m_recordsTable->horizontalHeader()->setStretchLastSection(true);
+    // Typing and F2 start an edit. A single click starts one through cellClicked.
+    m_recordsTable->setEditTriggers(QAbstractItemView::AnyKeyPressed |
                                     QAbstractItemView::EditKeyPressed);
-    // A single connection for the whole table rather than one per cell: the
-    // signal hands us the item that actually changed, so row()/column() are
-    // read fresh at fire time and can never go stale the way a captured
-    // index in a per-cell lambda would (see columnsRowOf()/recordsPositionOf()
-    // below for the case where that hazard is real).
+    connect(m_recordsTable, &QTableWidget::cellClicked, this, [this](int row, int col) {
+        if (QTableWidgetItem* item = m_recordsTable->item(row, col))
+            m_recordsTable->editItem(item);
+    });
+    connect(m_recordsTable, &QTableWidget::currentCellChanged, this, [this]() { updateButtons(); });
+    // One connection for the whole table. The signal hands over the changed
+    // item, so its position is read at fire time and cannot be stale.
     connect(m_recordsTable, &QTableWidget::itemChanged, this, [this](QTableWidgetItem* item) {
         if (item)
             onRecordCellChanged(item->row(), item->column());
     });
-    recordsLayout->addWidget(m_recordsTable);
+    layout->addWidget(m_recordsTable, 1);
 
-    splitter->addWidget(recordsPane);
-    splitter->setStretchFactor(0, 1);
-    splitter->setStretchFactor(1, 2);
-
-    // ── Ok / Cancel ──────────────────────────────────────────────────────
+    // -- Ok / Cancel --------------------------------------------------------
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     layout->addWidget(buttons);
+
+    rebuildRecordsTable(-1);
 }
 
-void ManualSourceDialog::setElementIds(const QStringList& textIds, const QStringList& imageIds)
+void ManualSourceDialog::setElements(const QStringList& textIds, const QStringList& imageIds)
 {
     m_textIds = textIds;
     m_imageIds = imageIds;
-    rebuildColumnsTable(); // completer contents depend on these
+    rebuildElementsMenu();
 }
 
 void ManualSourceDialog::setTable(const QString& name, const QList<ManualColumnRow>& columns,
                                   const QList<QStringList>& rows)
 {
     m_nameEdit->setText(name);
-    m_columns = columns;
+    m_cols.clear();
+    for (const ManualColumnRow& c : columns)
+        m_cols.push_back({c.name, imageFor(c.name, c.image), true});
     m_rows = rows;
-    // A freshly-loaded table has no notion of "the operator already picked a
-    // type by hand" — treat every incoming column as eligible for the
-    // imageIds auto-flip, same as a brand new column would be.
-    m_columnAutoType.clear();
-    for (int i = 0; i < m_columns.size(); ++i)
-        m_columnAutoType.push_back(true);
+    for (QStringList& r : m_rows)
+        while (r.size() < m_cols.size())
+            r.push_back(QString());
 
-    rebuildColumnsTable();
-    rebuildRecordsTable();
+    rebuildElementsMenu();
+    rebuildRecordsTable(-1);
 }
 
 QString ManualSourceDialog::tableName() const
@@ -179,301 +147,326 @@ QString ManualSourceDialog::tableName() const
 
 QList<ManualColumnRow> ManualSourceDialog::columns() const
 {
-    return m_columns;
+    QList<ManualColumnRow> out;
+    for (const Column& c : m_cols) {
+        if (c.visible)
+            out.push_back({c.name, c.image});
+    }
+    return out;
 }
 
 QList<QStringList> ManualSourceDialog::rows() const
 {
-    return m_rows;
+    QList<QStringList> out;
+    for (const QStringList& r : m_rows) {
+        QStringList cells;
+        for (int i = 0; i < m_cols.size(); ++i) {
+            if (m_cols[i].visible)
+                cells.push_back(r.value(i));
+        }
+        out.push_back(cells);
+    }
+    return out;
 }
 
-// ── Columns table ───────────────────────────────────────────────────────
-
-void ManualSourceDialog::rebuildColumnsTable()
+void ManualSourceDialog::accept()
 {
-    QSignalBlocker tableBlocker(m_columnsTable);
-    m_columnsTable->clearContents();
-    // Drop to zero rows and grow back up, rather than resizing straight to
-    // the target count: shrinking a QTableWidget removes rows from its model,
-    // which is what actually tears down their setCellWidget() combos. Only
-    // resizing (e.g. from 3 rows to 3 rows, on a rename) would otherwise
-    // leave the old combos as orphaned overlays on top of the new ones.
-    m_columnsTable->setRowCount(0);
+    commitEdits();
+    QDialog::accept();
+}
 
-    QStringList completions = m_textIds;
-    completions += m_imageIds;
+// -- Elements menu -----------------------------------------------------------
 
-    for (int row = 0; row < m_columns.size(); ++row) {
-        m_columnsTable->insertRow(row);
-        const ManualColumnRow& col = m_columns[row];
+bool ManualSourceDialog::imageFor(const QString& name, bool fallback) const
+{
+    if (m_imageIds.contains(name))
+        return true;
+    if (m_textIds.contains(name))
+        return false;
+    return fallback;
+}
 
-        auto* nameCombo = new QComboBox();
-        nameCombo->setEditable(true);
-        nameCombo->setInsertPolicy(QComboBox::NoInsert);
-        auto* completer = new QCompleter(completions, nameCombo);
-        completer->setCaseSensitivity(Qt::CaseInsensitive);
-        completer->setCompletionMode(QCompleter::PopupCompletion);
-        nameCombo->setCompleter(completer);
-        {
-            // Set the initial contents before connecting — addItems() and
-            // setCurrentText() would otherwise fire editTextChanged() back
-            // into onColumnNameEdited() and re-derive the model from itself
-            // mid-rebuild.
-            QSignalBlocker comboBlocker(nameCombo);
-            nameCombo->addItems(completions);
-            nameCombo->setCurrentText(col.name);
-        }
-        // Capture the combo pointer, not a row index — the row is resolved
-        // from the widget at edit time via columnsRowOf() because Add/
-        // Remove/Move rebuild every row's widgets, which would otherwise
-        // leave a captured index pointing at the wrong row.
-        connect(nameCombo, &QComboBox::editTextChanged, this,
-                [this, nameCombo](const QString& text) {
-                    int r = columnsRowOf(nameCombo);
-                    if (r >= 0)
-                        onColumnNameEdited(r, text);
-                });
-        m_columnsTable->setCellWidget(row, 0, nameCombo);
+bool ManualSourceDialog::isChecked(const QString& name) const
+{
+    for (const Column& c : m_cols) {
+        if (c.name == name && c.visible)
+            return true;
+    }
+    return false;
+}
 
-        auto* typeCombo = new QComboBox();
-        {
-            QSignalBlocker comboBlocker(typeCombo);
-            typeCombo->addItem("Text");
-            typeCombo->addItem("Image");
-            typeCombo->setCurrentIndex(col.image ? 1 : 0);
-        }
-        connect(typeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
-                [this, typeCombo](int index) {
-                    int r = columnsRowOf(typeCombo);
-                    if (r >= 0)
-                        onColumnTypeChanged(r, index);
-                });
-        m_columnsTable->setCellWidget(row, 1, typeCombo);
+void ManualSourceDialog::rebuildElementsMenu()
+{
+    m_elementsMenu->clear();
+
+    // Entries are checkbox widgets so the menu stays open while several are toggled.
+    auto addEntry = [this](const QString& name, bool image) {
+        auto* box = new QCheckBox(name.isEmpty() ? QString("(unnamed)") : name);
+        box->setIcon(themedIcon(image ? Icons16::File_Picture : Icons16::File_Font));
+        box->setContentsMargins(8, 2, 8, 2);
+        box->setChecked(isChecked(name));
+        connect(box, &QCheckBox::toggled, this,
+                [this, name](bool on) { onElementToggled(name, on); });
+        auto* action = new QWidgetAction(m_elementsMenu);
+        action->setDefaultWidget(box);
+        m_elementsMenu->addAction(action);
+    };
+
+    // Headings are disabled entries: OBS themes draw addSection() without its text.
+    if (!m_textIds.isEmpty()) {
+        m_elementsMenu->addAction("Text")->setEnabled(false);
+        for (const QString& id : m_textIds)
+            addEntry(id, false);
+    }
+    if (!m_imageIds.isEmpty()) {
+        m_elementsMenu->addAction("Images")->setEnabled(false);
+        for (const QString& id : m_imageIds)
+            addEntry(id, true);
     }
 
-    m_recordAddBtn->setEnabled(!m_columns.isEmpty());
-}
-
-void ManualSourceDialog::addColumn()
-{
-    m_columns.push_back(ManualColumnRow{});
-    m_columnAutoType.push_back(true);
-    for (QStringList& row : m_rows)
-        row.push_back(QString());
-
-    rebuildColumnsTable();
-    rebuildRecordsTable();
-}
-
-void ManualSourceDialog::removeSelectedColumn()
-{
-    int row = m_columnsTable->currentRow();
-    if (row < 0 || row >= m_columns.size())
-        return; // nothing selected — no-op
-
-    m_columns.removeAt(row);
-    m_columnAutoType.removeAt(row);
-    for (QStringList& r : m_rows)
-        r.removeAt(row);
-
-    rebuildColumnsTable();
-    rebuildRecordsTable();
-}
-
-void ManualSourceDialog::moveSelectedColumn(int delta)
-{
-    int row = m_columnsTable->currentRow();
-    int target = row + delta;
-    if (row < 0 || target < 0 || target >= m_columns.size())
-        return; // no selection, or already at the end in that direction — no-op
-
-    m_columns.move(row, target);
-    m_columnAutoType.move(row, target);
-    for (QStringList& r : m_rows)
-        r.move(row, target);
-
-    rebuildColumnsTable();
-    rebuildRecordsTable();
-    m_columnsTable->selectRow(target);
-}
-
-void ManualSourceDialog::onColumnNameEdited(int row, const QString& text)
-{
-    if (row < 0 || row >= m_columns.size())
-        return;
-
-    m_columns[row].name = text;
-
-    // Auto-flip to Image the first time the name matches a known image
-    // element id — but only while this column's type is still "automatic".
-    // Once the operator has picked a type by hand (onColumnTypeChanged),
-    // renaming never overrides that choice again.
-    if (m_columnAutoType[row] && !m_columns[row].image && m_imageIds.contains(text)) {
-        m_columns[row].image = true;
-        auto* typeCombo = qobject_cast<QComboBox*>(m_columnsTable->cellWidget(row, 1));
-        if (typeCombo) {
-            QSignalBlocker blocker(
-                typeCombo); // reflect the model, don't re-enter as a manual change
-            typeCombo->setCurrentIndex(1);
+    // Saved columns that match no element of this title stay listed, so they
+    // can be unchecked and checked again.
+    QStringList seen;
+    bool header = false;
+    for (const Column& c : m_cols) {
+        if (m_textIds.contains(c.name) || m_imageIds.contains(c.name) || seen.contains(c.name))
+            continue;
+        if (!header) {
+            m_elementsMenu->addAction("Not in this title")->setEnabled(false);
+            header = true;
         }
-        rebuildRecordsTable(); // this column's cells now render as image cells
+        seen << c.name;
+        addEntry(c.name, c.image);
     }
+
+    if (m_elementsMenu->isEmpty())
+        m_elementsMenu->addAction("No text or image elements")->setEnabled(false);
 }
 
-void ManualSourceDialog::onColumnTypeChanged(int row, int index)
+void ManualSourceDialog::onElementToggled(const QString& name, bool on)
 {
-    if (row < 0 || row >= m_columns.size())
-        return;
+    commitEdits();
+    int select = m_recordsTable->currentRow();
 
-    m_columns[row].image = (index == 1);
-    m_columnAutoType[row] = false; // the operator touched this by hand — stop auto-flipping it
-    rebuildRecordsTable();
-}
-
-int ManualSourceDialog::columnsRowOf(QWidget* w) const
-{
-    for (int r = 0; r < m_columnsTable->rowCount(); ++r) {
-        if (m_columnsTable->cellWidget(r, 0) == w || m_columnsTable->cellWidget(r, 1) == w)
-            return r;
+    bool found = false;
+    for (Column& c : m_cols) {
+        if (c.name == name) {
+            c.visible = on;
+            found = true;
+        }
     }
-    return -1;
+    if (!found && on) {
+        m_cols.push_back({name, imageFor(name, false), true});
+        for (QStringList& r : m_rows)
+            r.push_back(QString());
+    }
+    rebuildRecordsTable(select);
 }
 
-// ── Records table ───────────────────────────────────────────────────────
+// -- Records table -----------------------------------------------------------
 
-void ManualSourceDialog::rebuildRecordsTable()
+void ManualSourceDialog::rebuildRecordsTable(int selectRow)
 {
-    QSignalBlocker tableBlocker(m_recordsTable);
-    m_recordsTable->clearContents();
-    // Same reasoning as rebuildColumnsTable(): drop to zero rows/columns and
-    // grow back up so any image column's cell-widget containers are actually
-    // torn down (by row/column removal) rather than left as stale overlays
-    // under freshly-set QTableWidgetItems when a column flips text<->image.
-    m_recordsTable->setRowCount(0);
-    m_recordsTable->setColumnCount(m_columns.size());
+    {
+        QSignalBlocker blocker(m_recordsTable);
+        m_recordsTable->clearContents();
+        // Drop to zero rows first: removing rows is what deletes the old image
+        // cell widgets.
+        m_recordsTable->setRowCount(0);
 
-    QStringList headers;
-    for (const ManualColumnRow& col : m_columns)
-        headers << (col.name.isEmpty() ? QString("(unnamed)") : col.name);
-    m_recordsTable->setHorizontalHeaderLabels(headers);
+        m_visible.clear();
+        for (int i = 0; i < m_cols.size(); ++i) {
+            if (m_cols[i].visible)
+                m_visible.push_back(i);
+        }
+        m_recordsTable->setColumnCount(m_visible.size());
+        for (int c = 0; c < m_visible.size(); ++c) {
+            const Column& col = m_cols[m_visible[c]];
+            m_recordsTable->setHorizontalHeaderItem(
+                c, new QTableWidgetItem(
+                       themedIcon(col.image ? Icons16::File_Picture : Icons16::File_Font),
+                       col.name.isEmpty() ? QString("(unnamed)") : col.name));
+        }
 
-    for (int row = 0; row < m_rows.size(); ++row) {
-        m_recordsTable->insertRow(row);
-        const QStringList& rec = m_rows[row];
-        for (int col = 0; col < m_columns.size(); ++col) {
-            // setTable()'s contract guarantees rows are already padded to
-            // m_columns.size(), and every structural edit below keeps that
-            // invariant — but guard anyway rather than reading out of range.
-            QString value = col < rec.size() ? rec[col] : QString();
-
-            if (m_columns[col].image) {
-                auto* container = new QWidget();
-                auto* hbox = new QHBoxLayout(container);
-                hbox->setContentsMargins(2, 2, 2, 2);
-                hbox->setSpacing(2);
-
-                auto* pathEdit = new QLineEdit(value);
-                pathEdit->setReadOnly(true);
-                hbox->addWidget(pathEdit, 1);
-
-                auto* browseBtn = makeIconButton(Icons16::File_FolderOpen, "Browse...");
-                hbox->addWidget(browseBtn);
-
-                // Capture the container, not (row, col) — Add/Remove/Move on
-                // either table rebuilds every cell, which would leave a
-                // captured position stale. onImageBrowse() re-derives the
-                // current (row, col) from this same container via
-                // recordsPositionOf() at click time.
-                connect(browseBtn, &QToolButton::clicked, this,
-                        [this, container]() { onImageBrowse(container); });
-
-                m_recordsTable->setCellWidget(row, col, container);
-            } else {
-                m_recordsTable->setItem(row, col, new QTableWidgetItem(value));
+        m_recordsTable->setRowCount(m_rows.size());
+        for (int row = 0; row < m_rows.size(); ++row) {
+            for (int c = 0; c < m_visible.size(); ++c) {
+                int mc = m_visible[c];
+                QString value = m_rows[row].value(mc);
+                if (m_cols[mc].image)
+                    m_recordsTable->setCellWidget(row, c, makeImageCell(value));
+                else
+                    m_recordsTable->setItem(row, c, new QTableWidgetItem(value));
             }
         }
     }
+
+    bool any = !m_visible.isEmpty();
+    m_recordsTable->setVisible(any);
+    m_hint->setVisible(!any);
+    if (any && selectRow >= 0 && selectRow < m_rows.size()) {
+        m_recordsTable->selectRow(selectRow);
+        m_recordsTable->scrollTo(m_recordsTable->model()->index(selectRow, 0));
+    }
+    updateButtons();
+}
+
+void ManualSourceDialog::updateButtons()
+{
+    int row = m_recordsTable->currentRow();
+    bool selected = row >= 0 && row < m_rows.size();
+    m_addBtn->setEnabled(!m_visible.isEmpty());
+    m_duplicateBtn->setEnabled(selected);
+    m_removeBtn->setEnabled(selected);
+    m_upBtn->setEnabled(selected && row > 0);
+    m_downBtn->setEnabled(selected && row < m_rows.size() - 1);
+}
+
+void ManualSourceDialog::commitEdits()
+{
+    // Moving focus to the table makes an open cell editor commit. The toolbar
+    // buttons do not take focus, so an editor would otherwise stay open.
+    if (m_recordsTable->isAncestorOf(focusWidget()))
+        m_recordsTable->setFocus();
 }
 
 void ManualSourceDialog::addRecord()
 {
-    if (m_columns.isEmpty())
-        return; // guarded by m_recordAddBtn's enabled state too, but no-op defensively
-
+    if (m_visible.isEmpty())
+        return;
+    commitEdits();
     QStringList row;
-    for (int i = 0; i < m_columns.size(); ++i)
-        row.push_back(QString());
+    row.resize(m_cols.size());
     m_rows.push_back(row);
-
-    rebuildRecordsTable();
+    rebuildRecordsTable(m_rows.size() - 1);
 }
 
-void ManualSourceDialog::removeSelectedRecord()
+void ManualSourceDialog::duplicateRecord()
 {
+    commitEdits();
     int row = m_recordsTable->currentRow();
     if (row < 0 || row >= m_rows.size())
-        return; // nothing selected — no-op
-
-    m_rows.removeAt(row);
-    rebuildRecordsTable();
+        return;
+    m_rows.insert(row + 1, m_rows[row]);
+    rebuildRecordsTable(row + 1);
 }
 
-void ManualSourceDialog::moveSelectedRecord(int delta)
+void ManualSourceDialog::removeRecord()
 {
+    commitEdits();
+    int row = m_recordsTable->currentRow();
+    if (row < 0 || row >= m_rows.size())
+        return;
+    m_rows.removeAt(row);
+    rebuildRecordsTable(qMin(row, int(m_rows.size()) - 1));
+}
+
+void ManualSourceDialog::moveRecord(int delta)
+{
+    commitEdits();
     int row = m_recordsTable->currentRow();
     int target = row + delta;
     if (row < 0 || target < 0 || target >= m_rows.size())
-        return; // no selection, or already at the end in that direction — no-op
-
+        return;
     m_rows.move(row, target);
-    rebuildRecordsTable();
-    m_recordsTable->selectRow(target);
+    rebuildRecordsTable(target);
 }
 
 void ManualSourceDialog::onRecordCellChanged(int row, int col)
 {
-    if (row < 0 || row >= m_rows.size() || col < 0 || col >= m_columns.size())
+    if (row < 0 || row >= m_rows.size() || col < 0 || col >= m_visible.size())
         return;
-    if (m_columns[col].image)
-        return; // image cells are a cellWidget, not a QTableWidgetItem — nothing to read here
-
     QTableWidgetItem* item = m_recordsTable->item(row, col);
-    if (!item)
-        return;
-
-    m_rows[row][col] = item->text();
+    if (item)
+        m_rows[row][m_visible[col]] = item->text();
 }
 
-void ManualSourceDialog::onImageBrowse(QWidget* container)
+// -- Image cells -------------------------------------------------------------
+
+QWidget* ManualSourceDialog::makeImageCell(const QString& path)
+{
+    auto* container = new QWidget();
+    auto* hbox = new QHBoxLayout(container);
+    hbox->setContentsMargins(2, 2, 2, 2);
+    hbox->setSpacing(4);
+
+    auto* thumb = new QLabel();
+    thumb->setObjectName("thumb");
+    thumb->setFixedSize(kThumbSize, kThumbSize);
+    thumb->setAlignment(Qt::AlignCenter);
+    hbox->addWidget(thumb);
+
+    auto* name = new QLabel();
+    name->setObjectName("name");
+    name->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    hbox->addWidget(name, 1);
+
+    auto* browseBtn = makeIconButton(Icons16::File_FolderOpen, "Browse...");
+    auto* clearBtn = makeIconButton(Icons16::Action_Clear, "Clear image");
+    hbox->addWidget(browseBtn);
+    hbox->addWidget(clearBtn);
+
+    // The handlers capture the container and resolve the position at click time.
+    connect(browseBtn, &QToolButton::clicked, this,
+            [this, container]() { onImageAction(container, false); });
+    connect(clearBtn, &QToolButton::clicked, this,
+            [this, container]() { onImageAction(container, true); });
+
+    setImageCell(container, path);
+    return container;
+}
+
+void ManualSourceDialog::setImageCell(QWidget* container, const QString& path)
+{
+    auto* thumb = container->findChild<QLabel*>("thumb");
+    auto* name = container->findChild<QLabel*>("name");
+    name->setText(QFileInfo(path).fileName());
+    name->setToolTip(path);
+
+    // Decode at thumbnail size so a large image file stays cheap.
+    QImage image;
+    if (!path.isEmpty()) {
+        QImageReader reader(path);
+        reader.setAutoTransform(true);
+        // Qt's scaled PNG decoding returns noise for 1-bit images.
+        if (reader.size().isValid() && reader.imageFormat() != QImage::Format_Mono)
+            reader.setScaledSize(reader.size().scaled(kThumbSize, kThumbSize, Qt::KeepAspectRatio));
+        image = reader.read();
+        if (!image.isNull())
+            image = image.scaled(kThumbSize, kThumbSize, Qt::KeepAspectRatio);
+    }
+    if (image.isNull())
+        thumb->clear();
+    else
+        thumb->setPixmap(QPixmap::fromImage(image));
+}
+
+void ManualSourceDialog::onImageAction(QWidget* container, bool clear)
 {
     QPair<int, int> pos = recordsPositionOf(container);
     int row = pos.first, col = pos.second;
     if (row < 0 || col < 0)
         return;
+    m_recordsTable->selectRow(row);
 
-    QString current = m_rows[row][col];
-    QString path = QFileDialog::getOpenFileName(
-        this, "Select Image", current,
-        "Images (*.png *.jpg *.jpeg *.bmp *.gif *.webp);;All Files (*)");
-    if (path.isEmpty())
-        return;
-
+    QString path;
+    if (!clear) {
+        path = QFileDialog::getOpenFileName(
+            this, "Select Image", m_rows[row][col],
+            "Images (*.png *.jpg *.jpeg *.bmp *.gif *.webp);;All Files (*)");
+        if (path.isEmpty())
+            return;
+    }
     m_rows[row][col] = path;
-
-    // Update the existing line edit in place rather than rebuilding the
-    // whole records table — a structural rebuild isn't needed for a value
-    // edit, and would needlessly drop the current row selection.
-    auto* pathEdit = container->findChild<QLineEdit*>();
-    if (pathEdit)
-        pathEdit->setText(path);
+    setImageCell(container, path);
 }
 
 QPair<int, int> ManualSourceDialog::recordsPositionOf(QWidget* w) const
 {
     for (int r = 0; r < m_recordsTable->rowCount(); ++r) {
-        for (int c = 0; c < m_recordsTable->columnCount(); ++c) {
+        for (int c = 0; c < m_visible.size(); ++c) {
             if (m_recordsTable->cellWidget(r, c) == w)
-                return {r, c};
+                return {r, m_visible[c]};
         }
     }
     return {-1, -1};

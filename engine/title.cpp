@@ -26,7 +26,7 @@ using json = nlohmann::json;
 namespace fs = std::filesystem;
 
 static constexpr int kOgtSchemaMajor = 1;
-static constexpr int kOgtSchemaMinor = 1;
+static constexpr int kOgtSchemaMinor = 2;
 
 // Read-compatibility classification for a file's (major, minor) schema
 // version against the schema this build writes/understands.
@@ -585,10 +585,23 @@ static std::unique_ptr<VisualElement> ParseElement(const json& j)
             "text", "font_family", "font_size", "font_italic", "font_underline",
             "font_strikethrough", "font_weight", "auto_scale", "text_align_x",
             "text_align_y", "ellipsize", "wrap", "text_transform",
-            "line_spacing", "letter_spacing",
+            "line_spacing", "letter_spacing", "text_markup",
         };
         auto el = std::make_unique<TextElement>();
         el->text                  = j.value("text", "");
+        if (j.contains("text_markup") && j["text_markup"].is_string()) {
+            el->richText = true;
+            el->text     = j["text_markup"].get<std::string>();
+            // A different plain text means an older editor changed "text"
+            // and left the markup stale. Keep the new text and drop the markup.
+            std::string plain;
+            TextElement::ParseMarkup(el->text, plain, nullptr);
+            if (plain != j.value("text", "")) {
+                char* esc = g_markup_escape_text(j.value("text", "").c_str(), -1);
+                el->text  = esc;
+                g_free(esc);
+            }
+        }
         el->font.family           = j.value("font_family", "Sans");
         el->font.size             = j.value("font_size", 36.0f);
         el->font.isItalic         = j.value("font_italic", false);
@@ -837,7 +850,14 @@ static json SerializeElement(const IElement* iel, const IElement* root, const As
     // type-specific fields
     if (const auto* te = dynamic_cast<const TextElement*>(el)) {
         j["type"] = "text";
-        j["text"] = te->text;
+        if (te->richText) {
+            std::string plain;
+            TextElement::ParseMarkup(te->text, plain, nullptr);
+            j["text"]        = plain;
+            j["text_markup"] = te->text;
+        } else {
+            j["text"] = te->text;
+        }
         j["font_family"]      = te->font.family;
         j["font_size"]        = te->font.size;
         j["font_weight"]      = FontWeightToStr(te->font.weight);

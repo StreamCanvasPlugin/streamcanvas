@@ -913,6 +913,47 @@ void TestManualSourceWithRaggedRows()
           "ManualRaggedRows: exact-length row preserved");
 }
 
+void TestScriptPropertiesRoundTrip()
+{
+    auto dir = MakeTempDir("script-properties");
+    auto path = (dir / "config.json").string();
+
+    AppConfig cfg;
+    DataSourceEntry script;
+    script.id = uuid::GenerateV4();
+    script.path = "/tmp/timer.lua";
+    script.properties = {{"minutes", 12}, {"speed", 0.5}, {"loop", true}, {"team", "ABC"}};
+    DataSourceEntry plain;
+    plain.id = uuid::GenerateV4();
+    plain.path = "/tmp/data.csv";
+    cfg.dataSources = {script, plain};
+    cfg.Save(path);
+
+    std::ifstream f(path);
+    nlohmann::json saved = nlohmann::json::parse(f);
+    f.close();
+    AppConfig loaded = AppConfig::Load(path);
+    Check(loaded.dataSources.size() == 2, "ScriptProperties: both sources loaded");
+    if (loaded.dataSources.size() != 2)
+        return;
+    Check(loaded.dataSources[0].properties == script.properties,
+          "ScriptProperties: values preserved");
+    Check(loaded.dataSources[1].properties == nlohmann::json::object(),
+          "ScriptProperties: a missing key gives an empty object");
+    Check(saved.dump().find("properties") == saved.dump().rfind("properties"),
+          "ScriptProperties: no key is written for a source without values");
+
+    // A value of the wrong type is ignored.
+    std::string text = saved.dump();
+    const std::string values = nlohmann::json(script.properties).dump();
+    text.replace(text.find(values), values.size(), "[1]");
+    WriteFile(path, text);
+    loaded = AppConfig::Load(path);
+    Check(loaded.dataSources.size() == 2 &&
+              loaded.dataSources[0].properties == nlohmann::json::object(),
+          "ScriptProperties: a non-object value is ignored");
+}
+
 } // namespace
 
 int main()
@@ -940,6 +981,7 @@ int main()
     TestV6ConfigReadsAsFileKind();
     TestMixedFileAndManualRoundTrip();
     TestManualSourceWithRaggedRows();
+    TestScriptPropertiesRoundTrip();
 
     if (g_failures == 0) {
         std::printf("\nAll checks passed.\n");
