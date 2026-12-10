@@ -60,8 +60,10 @@ during your stream.
 - Undo and redo on every edit
 - Multi-select with marquee selection, group move, align, and distribute
 - Copy, paste, and duplicate that preserve every property, including
-  animations
+  animations and child elements
 - Missing-asset checks before save, so a scene never reaches OBS broken
+- MCP server mode (`--mcp`), so AI agents such as Claude Code can build and
+  save titles
 
 ## How it works
 

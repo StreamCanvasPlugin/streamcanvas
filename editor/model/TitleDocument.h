@@ -40,7 +40,9 @@ public:
     QUndoStack* undoStack() { return &m_undoStack; }
 
     // Reset to an empty title, clearing file path and undo stack
-    void reset();
+    // `name`, `width` and `height` replace the defaults when given (non-empty / positive).
+    // None of this goes on the undo stack, and the result is not marked modified.
+    void reset(const QString& name = {}, int width = 0, int height = 0);
 
     // All mutations go through here; fn may freely modify m_title
     void applyMutation(std::function<void(Title&)> fn);
@@ -74,6 +76,11 @@ public:
 
     // Serialization of a single element to JSON (for clipboard/undo snapshots)
     static nlohmann::json elementToJson(const VisualElement& el);
+
+    // Next free element id for `prefix`: prefix + (highest numeric suffix among
+    // elements[1..] + 1). idPrefixForType maps an element type to its prefix.
+    std::string nextElementId(const std::string& prefix) const;
+    static std::string idPrefixForType(const std::string& type);
 
 signals:
     void documentChanged();

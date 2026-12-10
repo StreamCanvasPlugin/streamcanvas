@@ -1,6 +1,7 @@
 #include "UndoCommands.h"
 
 #include <algorithm>
+#include <functional>
 #include <stdexcept>
 
 #include "engine/animation.h"
@@ -537,33 +538,50 @@ void AddElementCmd::redo()
 // ─────────────────────────────────────────────────────────────────────────────
 
 RemoveElementCmd::RemoveElementCmd(TitleDocument* doc, std::string ei, QUndoCommand* parent)
-    : QUndoCommand(parent), m_doc(doc), m_ei(std::move(ei)), m_savedPosition(-1)
+    : QUndoCommand(parent), m_doc(doc)
 {
     setText("Remove element");
 
-    Title& t = m_doc->title();
-    for (int i = 1; i < (int)t.elements.size(); ++i) {
-        if (t.elements[i]->GetId() == m_ei) {
-            m_savedPosition = i;
-            auto* ve = dynamic_cast<VisualElement*>(t.elements[i].get());
-            if (ve) m_snapshot = TitleDocument::elementToJson(*ve);
-            break;
-        }
-    }
+    const Title& t = m_doc->title();
+    auto indexOf = [&](const IElement* e) {
+        for (int i = 1; i < (int)t.elements.size(); ++i)
+            if (t.elements[i].get() == e) return i;
+        return -1;
+    };
+    int root = -1;
+    for (int i = 1; i < (int)t.elements.size(); ++i)
+        if (t.elements[i]->GetId() == ei) { root = i; break; }
+    if (root < 0) return;
+
+    // Pre-order walk: every parent is listed before its children.
+    std::function<void(const IElement*)> visit = [&](const IElement* e) {
+        const auto* ve = dynamic_cast<const VisualElement*>(e);
+        const int pos = indexOf(e);
+        if (ve && pos >= 1)
+            m_nodes.push_back({e->GetId(), TitleDocument::elementToJson(*ve), pos});
+        for (const IElement* c : e->GetChildren()) visit(c);
+    };
+    visit(t.elements[root].get());
 }
 
 void RemoveElementCmd::undo()
 {
     m_doc->applyMutation([&](Title& t) {
-        insertElementFromJson(t, m_snapshot);
-        // Restore element to original position in the vector
-        if (m_savedPosition >= 0 && m_savedPosition < (int)t.elements.size()) {
-            int last = static_cast<int>(t.elements.size()) - 1;
-            if (last > m_savedPosition) {
-                std::rotate(t.elements.begin() + m_savedPosition,
-                            t.elements.end() - 1,
-                            t.elements.end());
-            }
+        // Parents first, so each child finds its parent and keeps its local bounds.
+        for (const Node& n : m_nodes) insertElementFromJson(t, n.snapshot);
+
+        // The elements now sit at the end of the vector. Move each back to its
+        // original index, lowest index first, so earlier slots are already final.
+        std::vector<const Node*> byPos;
+        for (const Node& n : m_nodes) byPos.push_back(&n);
+        std::sort(byPos.begin(), byPos.end(),
+                  [](const Node* a, const Node* b) { return a->position < b->position; });
+        for (const Node* n : byPos) {
+            auto it = std::find_if(t.elements.begin(), t.elements.end(),
+                                   [&](const auto& e) { return e->GetId() == n->id; });
+            const int cur = (int)(it - t.elements.begin());
+            if (it != t.elements.end() && n->position < cur)
+                std::rotate(t.elements.begin() + n->position, it, it + 1);
         }
     });
 }
@@ -571,15 +589,87 @@ void RemoveElementCmd::undo()
 void RemoveElementCmd::redo()
 {
     m_doc->applyMutation([&](Title& t) {
-        auto it = std::find_if(t.elements.begin(), t.elements.end(),
-                               [&](const auto& e) { return e->GetId() == m_ei; });
-        if (it != t.elements.end()) {
-            IElement* parent = (*it)->GetParent();
-            if (parent) parent->RemoveChild(it->get());
+        // Children before parents, so no element is destroyed while it still has children.
+        for (auto n = m_nodes.rbegin(); n != m_nodes.rend(); ++n) {
+            auto it = std::find_if(t.elements.begin(), t.elements.end(),
+                                   [&](const auto& e) { return e->GetId() == n->id; });
+            if (it == t.elements.end()) continue;
+            if (IElement* parent = (*it)->GetParent()) parent->RemoveChild(it->get());
             t.elements.erase(it);
         }
     });
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ReplaceElementCmd
+// ─────────────────────────────────────────────────────────────────────────────
+
+ReplaceElementCmd::ReplaceElementCmd(TitleDocument* doc, std::string id, json after,
+                                     QUndoCommand* parent)
+    : QUndoCommand(parent), m_doc(doc), m_id(std::move(id)), m_after(std::move(after))
+{
+    setText("Edit element");
+    VisualElement& el = m_doc->getElement(m_id);   // throws on unknown id
+    m_before = TitleDocument::elementToJson(el);
+    m_after["id"]   = m_id;
+    m_after["type"] = m_before["type"];
+    ogt::ParseElement(m_after);                    // throws on invalid JSON, before push
+    for (IElement* c : el.GetChildren())
+        m_childBounds.emplace_back(c->GetId(), static_cast<Spatial*>(c)->GetBounds());
+}
+
+void ReplaceElementCmd::apply(const json& j, bool restoreChildBounds)
+{
+    m_doc->applyMutation([&](Title& t) {
+        auto it = std::find_if(t.elements.begin() + 1, t.elements.end(),
+                               [&](const auto& e) { return e->GetId() == m_id; });
+        if (it == t.elements.end()) return;
+        IElement* oldEl = it->get();
+        IElement* parentEl = oldEl->GetParent();
+
+        auto el = ogt::ParseElement(j);
+        el->SetId(m_id);
+
+        // JSON x/y are local to the parent; Spatial::SetParent keeps world
+        // position, so give the new element world bounds before AddChild.
+        Rectangle b = el->GetBounds();
+        if (parentEl) {
+            Point pw = parentEl->GetGlobalPosition();   // {0,0} for the root
+            b.x += pw.x; b.y += pw.y;
+        }
+        el->SetBounds(b);
+
+        // Move the children over. Copy the list first (RemoveChild edits it) and
+        // restore each child's local bounds after AddChild.
+        const std::vector<IElement*> children = oldEl->GetChildren();
+        std::vector<Rectangle> localBounds;
+        for (IElement* c : children)
+            localBounds.push_back(static_cast<Spatial*>(c)->GetBounds());
+
+        VisualElement* rawEl = el.get();
+        if (parentEl) parentEl->RemoveChild(oldEl);
+        for (IElement* c : children) oldEl->RemoveChild(c);
+
+        *it = std::move(el);   // same vector slot; destroys the old element
+
+        if (parentEl) parentEl->AddChild(rawEl);
+        for (size_t i = 0; i < children.size(); ++i) {
+            rawEl->AddChild(children[i]);
+            static_cast<Spatial*>(children[i])->SetBounds(localBounds[i]);
+        }
+
+        // Undo: put the children back at their original local rects, so the
+        // fit-to-children pass in applyMutation computes no shift.
+        if (restoreChildBounds) {
+            for (const auto& [cid, rect] : m_childBounds)
+                for (IElement* c : children)
+                    if (c->GetId() == cid) static_cast<Spatial*>(c)->SetBounds(rect);
+        }
+    });
+}
+
+void ReplaceElementCmd::undo() { apply(m_before, true); }
+void ReplaceElementCmd::redo() { apply(m_after, false); }
 
 // ─────────────────────────────────────────────────────────────────────────────
 // MoveElementCmd

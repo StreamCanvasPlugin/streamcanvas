@@ -20,6 +20,8 @@ set(PROJECT_SOURCES
         main.cpp
         mainwindow.cpp
         mainwindow.h
+        mcp/McpTools.h
+        mcp/McpTools.cpp
         model/EditorTitle.h
         model/EditorTitle.cpp
         model/PaintUtils.h
@@ -127,6 +129,16 @@ if(EDITOR_BUILD_TESTS)
     target_include_directories(test_rich_text_document PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(test_rich_text_document PRIVATE Qt${QT_VERSION_MAJOR}::Gui engine)
     add_test(NAME test_rich_text_document COMMAND test_rich_text_document)
+
+    add_executable(test_mcp_tools tests/test_mcp_tools.cpp mcp/McpTools.cpp
+        model/EditorTitle.cpp model/TitleDocument.cpp model/UndoCommands.cpp model/RichText.cpp)
+    target_include_directories(test_mcp_tools PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_definitions(test_mcp_tools PRIVATE APP_VERSION="test")
+    target_link_libraries(test_mcp_tools PRIVATE
+        # nlohmann_json include path comes through engine (its target is not visible here)
+        Qt${QT_VERSION_MAJOR}::Gui Qt${QT_VERSION_MAJOR}::Widgets engine)
+    add_test(NAME test_mcp_tools COMMAND test_mcp_tools)
+    set_tests_properties(test_mcp_tools PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
 endif()
 
 # ── Windows: embed ICO into the executable via a resource script ──────────────

@@ -52,8 +52,11 @@ private:
     bool maybeSave();
     void doPaste(bool inPlace);
     void deleteSelectedElement();
-    void insertElementCopy(nlohmann::json cb, double offset);
-    std::string insertElementCopyImpl(nlohmann::json cb, double offset);
+    // `tree` is an element followed by its descendants in pre-order (each as
+    // elementToJson). Every element gets a fresh id and the whole copy is one undo step.
+    // Returns the new id of the first (root) element.
+    void insertElementCopy(std::vector<nlohmann::json> tree, double offset);
+    std::string insertElementCopyImpl(std::vector<nlohmann::json> tree, double offset);
     // Builds the JSON for a newly-inserted element: generates its id (same
     // scan-for-highest-numeric-suffix logic used everywhere else), sets
     // z_order, and centers it on the current canvas viewport (clamped to the

@@ -1,5 +1,7 @@
 #include "TitleDocument.h"
 
+#include <algorithm>
+
 #include <stdexcept>
 
 #include <QFileInfo>
@@ -166,12 +168,12 @@ QList<QColor> TitleDocument::defaultBrandColors()
     };
 }
 
-void TitleDocument::reset()
+void TitleDocument::reset(const QString& name, int width, int height)
 {
     m_title = Title{};
-    m_title.name = "new_title";
-    m_title.width = 1920;
-    m_title.height = 1080;
+    m_title.name = name.isEmpty() ? std::string("new_title") : name.toStdString();
+    m_title.width = width > 0 ? width : 1920;
+    m_title.height = height > 0 ? height : 1080;
     m_brandColors = defaultBrandColors();
     m_filePath.clear();
     m_undoStack.clear();
@@ -186,6 +188,26 @@ nlohmann::json TitleDocument::elementToJson(const VisualElement& el)
     const IElement* root = &el;
     while (root->GetParent()) root = root->GetParent();   // reach "__root"
     return ogt::SerializeElement(&el, root);
+}
+
+std::string TitleDocument::nextElementId(const std::string& prefix) const
+{
+    int maxN = 0;
+    for (size_t i = 1; i < m_title.elements.size(); ++i) {
+        const std::string& id = m_title.elements[i]->GetId();
+        if (id.rfind(prefix, 0) == 0)
+            try { maxN = std::max(maxN, std::stoi(id.substr(prefix.size()))); } catch (...) {}
+    }
+    return prefix + std::to_string(maxN + 1);
+}
+
+// static
+std::string TitleDocument::idPrefixForType(const std::string& type)
+{
+    if (type == "text")    return "text_";
+    if (type == "image")   return "image_";
+    if (type == "qr_code") return "qr_";
+    return "element_";
 }
 
 void TitleDocument::applyMutation(std::function<void(Title&)> fn)

@@ -100,6 +100,8 @@ protected:
     void mouseReleaseEvent(QMouseEvent* event) override;
     void wheelEvent(QWheelEvent* event) override;
     void leaveEvent(QEvent* event) override;
+    void focusOutEvent(QFocusEvent* event) override;
+    bool event(QEvent* event) override;
     void dragEnterEvent(QDragEnterEvent* event) override;
     void dragMoveEvent(QDragMoveEvent* event) override;
     void dropEvent(QDropEvent* event) override;
@@ -110,6 +112,10 @@ private slots:
     void onAnimTick();
 
 private:
+    // commit = true pushes the undo command(s) as a normal release does; false restores
+    // the originals captured at press and pushes nothing.
+    void finishDrag(const QPointF& pos, bool commit = true);
+    void cancelMarquee();
     // Coordinate helpers
     QRectF letterboxRect() const;
     QPointF widgetToTitle(QPointF pt) const;
