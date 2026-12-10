@@ -25,10 +25,39 @@ void EditorTitle::validateSelection()
 {
     if (m_selection.level != SelectionId::Level::Element) {
         m_selectedElements.clear();
+        m_selectedIds.clear();
         return;
     }
 
     const Title& t = m_doc->title();
+
+    // ReplaceElementCmd swaps the element object (same id). Re-point any
+    // selected pointer that is no longer in the title to the element with the
+    // same id. Pointer values are only compared, never dereferenced.
+    {
+        auto present = [&](const IElement* p) {
+            for (int i = 1; i < (int)t.elements.size(); ++i)
+                if (t.elements[i].get() == p) return true;
+            return false;
+        };
+        auto byId = [&](const std::string& id) -> const IElement* {
+            for (int i = 1; i < (int)t.elements.size(); ++i)
+                if (t.elements[i]->GetId() == id) return t.elements[i].get();
+            return nullptr;
+        };
+        const IElement* oldActive = m_selectedElement;
+        if (m_selectedElements.size() == m_selectedIds.size()) {
+            for (size_t i = 0; i < m_selectedElements.size(); ++i) {
+                if (present(m_selectedElements[i])) continue;
+                if (const IElement* n = byId(m_selectedIds[i]))
+                    m_selectedElements[i] = n;
+            }
+        }
+        if (oldActive && !present(oldActive)) {
+            if (const IElement* n = byId(m_selectedElementId))
+                m_selectedElement = n;
+        }
+    }
 
     // Prune m_selectedElements to only pointers still present in elements[1..].
     bool setChanged = false;
@@ -96,8 +125,16 @@ void EditorTitle::validateSelection()
         setChanged = true;
     }
 
+    captureIds();
     if (setChanged)
         emit selectionSetChanged();
+}
+
+void EditorTitle::captureIds()
+{
+    m_selectedIds.clear();
+    for (const IElement* p : m_selectedElements)
+        m_selectedIds.push_back(p->GetId());
 }
 
 void EditorTitle::setSelection(const SelectionId& id)
@@ -111,6 +148,7 @@ void EditorTitle::setSelection(const SelectionId& id)
         m_selectedElements = {m_selectedElement};
     else
         m_selectedElements.clear();
+    captureIds();
     emit selectionChanged(m_selection);
     emit selectionSetChanged();
 }
@@ -199,6 +237,7 @@ void EditorTitle::setMultiSelection(const std::vector<int>& indices, int activeI
         m_selectedElementId.clear();
     }
 
+    captureIds();
     emit selectionChanged(m_selection);
     emit selectionSetChanged();
 }
@@ -244,6 +283,7 @@ void EditorTitle::toggleSelection(int elementIndex)
         m_selectedElementId = el->GetId();
     }
 
+    captureIds();
     emit selectionChanged(m_selection);
     emit selectionSetChanged();
 }
@@ -268,6 +308,7 @@ void EditorTitle::addToSelection(int elementIndex)
     m_selection = SelectionId{SelectionId::Level::Element, elementIndex};
     m_selectedElementId = el->GetId();
 
+    captureIds();
     emit selectionChanged(m_selection);
     emit selectionSetChanged();
 }

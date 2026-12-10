@@ -351,6 +351,10 @@ private:
     std::string    m_id;
 };
 
+// Removes an element together with all its descendants. The constructor
+// snapshots the whole subtree, so construct it right before pushing it. An
+// unknown id (for example a child already removed with its parent earlier in a
+// macro) gives a command that does nothing.
 class RemoveElementCmd : public QUndoCommand {
 public:
     RemoveElementCmd(TitleDocument* doc, std::string ei, QUndoCommand* parent = nullptr);
@@ -358,10 +362,38 @@ public:
     void redo() override;
 
 private:
+    struct Node {
+        std::string    id;
+        nlohmann::json snapshot;
+        int            position;   // index in Title::elements when snapshotted
+    };
+
+    TitleDocument*    m_doc;
+    std::vector<Node> m_nodes;     // parent before children (pre-order)
+};
+
+// ── Structural: Replace Element (whole-element edit) ─────────────────────────
+
+// Swaps an element for one parsed from JSON, in the same vector slot, keeping
+// its parent and children. The id, type and parent in the JSON are ignored.
+// The constructor throws on an unknown id or invalid JSON, so construct it
+// before pushing it on the undo stack.
+class ReplaceElementCmd : public QUndoCommand {
+public:
+    ReplaceElementCmd(TitleDocument* doc, std::string id, nlohmann::json after,
+                      QUndoCommand* parent = nullptr);
+    void undo() override;
+    void redo() override;
+
+private:
     TitleDocument* m_doc;
-    std::string    m_ei;
-    nlohmann::json m_snapshot;
-    int            m_savedPosition;
+    std::string    m_id;
+    nlohmann::json m_before;
+    nlohmann::json m_after;
+    // Direct children's local bounds before the first redo, restored on undo.
+    std::vector<std::pair<std::string, Rectangle>> m_childBounds;
+
+    void apply(const nlohmann::json& j, bool restoreChildBounds);
 };
 
 // ── Structural: Set Element Parent ───────────────────────────────────────────

@@ -1226,3 +1226,37 @@ three commits on master (`0e601c4` code, `edfa317` docs, `9a8b9c9` packaging);
 `git push origin master` -> `7d32e3e..9a8b9c9`; `git push origin 1.3.0` -> `* [new tag] 1.3.0`.
 The CI release job (AppImage + Windows ZIP) is triggered by the tag and was NOT observed from this
 session — `gh` is not installed here, so the artifacts are unverified.
+
+---
+
+# TASK: Editor MCP server
+> Created: 2026-12-10 | Updated: 2026-12-10
+
+## Goal
+HTTP MCP server inside the editor, enabled from the File menu, that lets an AI agent build any title. Plan: ~/.claude/plans/add-an-mcp-server-fuzzy-fox-of-a50cbe95-48ce-4ff4-8975-b5f0512ae122.md. User decisions: no file tools, no token.
+
+## Plan
+- [x] `TitleDocument::nextElementId`/`idPrefixForType`, `ReplaceElementCmd`
+- [x] `McpTools` (9 tools) + `tests/test_mcp_tools.cpp`
+- [x] `McpHttpServer` + File-menu toggle + QSettings + status label
+- [x] Verify over curl
+- [ ] Connect a real agent and build a title in the GUI (not done in this session)
+
+## Log
+### 2026-12-10
+- Build with Qt 6.11.1 (`-DCMAKE_PREFIX_PATH=~/Qt/6.11.1/gcc_64 -DEDITOR_BUILD_TESTS=ON`) → `[100%] Built target stream-canvas-editor`, exit 0
+- `ctest` → `100% tests passed, 0 tests failed out of 2` (test_mcp_tools: 59+ checks)
+- Editor run offscreen with `mcp/enabled=true`, curl: tools/list 200 (9 tools), `Origin: https://evil.com` 403, add_elements 200 (`ids: bg, text_1`), render_preview 200 → 960x540 PNG showing the rectangle with the child text at its local position
+- Review rounds: steps 2 and 3 each hit the 2-round limit; the last fixes (update_element reparent+x/y no-op, invalid-request id echo, busy check needing the left button held) were applied by the orchestrator
+
+- Fixed pre-existing bugs: `RemoveElementCmd` now removes a whole subtree and restores vector order on undo (all callers: Delete, Cut, tree menu, MCP); `CanvasWidget::finishDrag` ends a drag or marquee on a lost release, focus-out, window deactivate or Escape. Reviewer APPROVE. `ctest` → `100% tests passed, 0 tests failed out of 2` (new: testRemoveSubtree, testRemoveChildBeforeParent)
+
+## Unverified / Pending
+- Not tested from a real MCP client (Claude Code etc.) or in the visible GUI
+- Canvas lost-release handling is compile-checked and reviewed only; not exercised with a real mouse
+- Copy/Cut/Paste/Duplicate now carry the element's whole subtree (clipboard payload `element_tree`, root x/y in world coords, fresh ids, parents remapped); Escape cancels a canvas drag (restores press-time bounds/rotation, no undo entry). Reviewer APPROVE; build exit 0, `ctest` 2/2 passed. Lives in MainWindow/CanvasWidget, so not covered by the console tests and not exercised in the GUI
+- Known limits: Copy/Cut use only the active element of a multi-selection (Duplicate uses all); a pasted nested element loses its ancestors' rotation/shear (same model as reparenting)
+- Not committed
+
+## Current State
+MCP server implemented, built, unit-tested and curl-tested. The two pre-existing bugs found during review (dangling children on delete, stuck drag on lost release) are fixed and unit-tested where testable.

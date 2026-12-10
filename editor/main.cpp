@@ -11,6 +11,9 @@ int main(int argc, char* argv[])
     qputenv("QT_LINUX_ACCESSIBILITY_ALWAYS_ON", "1");
 #endif
     QApplication a(argc, argv);
+    // QSettings (MCP server toggle) stores its file under these names.
+    QCoreApplication::setOrganizationName("StreamCanvas");
+    QCoreApplication::setApplicationName("StreamCanvas Editor");
 
     // Initialize SARibbon's embedded Qt resources (required for static linking).
     Q_INIT_RESOURCE(SARibbonResource);

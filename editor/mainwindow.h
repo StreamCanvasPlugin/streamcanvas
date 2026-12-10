@@ -15,7 +15,10 @@ class AnimationTimingPanel;
 class RibbonFormatSection;
 class QAction;
 class QCloseEvent;
+class QLabel;
 class QLineEdit;
+class McpTools;
+class McpHttpServer;
 class QComboBox;
 class QSpinBox;
 
@@ -46,14 +49,19 @@ private slots:
 
 private:
     void setupMenuBar();
+    void setMcpEnabled(bool on);
+    void updateMcpStatus();
     void setupRibbon();
     void updateWindowTitle();
     void updateToolBarState(SelectionId sel);
     bool maybeSave();
     void doPaste(bool inPlace);
     void deleteSelectedElement();
-    void insertElementCopy(nlohmann::json cb, double offset);
-    std::string insertElementCopyImpl(nlohmann::json cb, double offset);
+    // `tree` is an element followed by its descendants in pre-order (each as
+    // elementToJson). Every element gets a fresh id and the whole copy is one undo step.
+    // Returns the new id of the first (root) element.
+    void insertElementCopy(std::vector<nlohmann::json> tree, double offset);
+    std::string insertElementCopyImpl(std::vector<nlohmann::json> tree, double offset);
     // Builds the JSON for a newly-inserted element: generates its id (same
     // scan-for-highest-numeric-suffix logic used everywhere else), sets
     // z_order, and centers it on the current canvas viewport (clamped to the
@@ -115,4 +123,11 @@ private:
     QAction* m_addQrCodeAction{nullptr};
 
     SARibbonBar* m_ribbon{nullptr};
+
+    McpTools*      m_mcpTools{nullptr};
+    McpHttpServer* m_mcpServer{nullptr};
+    QAction*       m_mcpAction{nullptr};
+    QLabel*        m_mcpStatusLabel{nullptr};
+    bool           m_mcpStartup{false};     // true while the saved setting is being applied
+    bool           m_interactiveEdit{false}; // a canvas drag is in progress
 };

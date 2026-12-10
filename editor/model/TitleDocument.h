@@ -75,6 +75,11 @@ public:
     // Serialization of a single element to JSON (for clipboard/undo snapshots)
     static nlohmann::json elementToJson(const VisualElement& el);
 
+    // Next free element id for `prefix`: prefix + (highest numeric suffix among
+    // elements[1..] + 1). idPrefixForType maps an element type to its prefix.
+    std::string nextElementId(const std::string& prefix) const;
+    static std::string idPrefixForType(const std::string& type);
+
 signals:
     void documentChanged();
     void filePathChanged(const QString& path);

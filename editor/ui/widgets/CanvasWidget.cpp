@@ -805,6 +805,12 @@ void CanvasWidget::keyReleaseEvent(QKeyEvent* event)
 
 void CanvasWidget::keyPressEvent(QKeyEvent* event)
 {
+    if (event->key() == Qt::Key_Escape && (m_dragging || m_marqueeActive)) {
+        finishDrag(mapFromGlobal(QCursor::pos()), false);   // cancel: restore the originals
+        cancelMarquee();
+        event->accept();
+        return;
+    }
     if (m_dragging && (m_dragMode == DragMode::Resize || m_dragMode == DragMode::Rotate)) {
         if (m_dragMode == DragMode::Resize) applyResizeDrag(m_lastDragWidgetPos, event->modifiers());
         else applyRotateDrag(m_lastDragWidgetPos, event->modifiers());
@@ -1128,6 +1134,16 @@ void CanvasWidget::applyRotateDrag(QPointF widgetPos, Qt::KeyboardModifiers mods
 
 void CanvasWidget::mouseMoveEvent(QMouseEvent* event)
 {
+    // The left-button release was lost (for example released outside the window).
+    if (!(event->buttons() & Qt::LeftButton)) {
+        if (m_dragging) {
+            finishDrag(event->position());
+            event->accept();
+            return;
+        }
+        cancelMarquee();
+    }
+
     if (m_panning) {
         m_panOffset = m_panStartOffset + (event->position() - m_panStart);
         update();
@@ -1262,10 +1278,52 @@ void CanvasWidget::mouseReleaseEvent(QMouseEvent* event)
         return;
     }
 
+    finishDrag(event->position());
+}
+
+// Commits the current drag exactly as a normal left-button release does and
+// clears all drag state. Also called when the release is lost (button released
+// outside the window, focus or window deactivation, Escape).
+void CanvasWidget::finishDrag(const QPointF& pos, bool commit)
+{
+    if (!m_dragging) return;
     m_dragging = false;
     emit interactiveEditFinished();
     m_snapLinesX.clear();
     m_snapLinesY.clear();
+
+    if (!commit) {
+        // Cancel: write back what the press captured, push no undo command.
+        // Fit-to-children stays suppressed during the write-back so the originals
+        // are restored exactly, then one fit pass runs.
+        const DragMode mode = m_dragMode;
+        const int ei = m_dragEi;
+        const Rectangle origBounds = m_dragOrigBounds;
+        const float origRot = m_dragOrigRotation;
+        const auto group = m_dragGroup;
+        m_doc->applyMutation([&](Title& tt) {
+            auto spatialAt = [&](int i) -> Spatial* {
+                return (i >= 1 && i < (int)tt.elements.size())
+                           ? dynamic_cast<Spatial*>(tt.elements[i].get()) : nullptr;
+            };
+            if (mode == DragMode::Rotate) {
+                if (Spatial* sp = spatialAt(ei)) sp->SetRotation(origRot);
+            } else if (!group.empty()) {
+                for (const auto& [gi, orig] : group)
+                    if (Spatial* sp = spatialAt(gi)) sp->SetBounds(orig);
+            } else if (Spatial* sp = spatialAt(ei)) {
+                sp->SetBounds(origBounds);
+            }
+        });
+        m_doc->setFitToChildrenSuppressed(false);
+        m_doc->applyFitToChildrenNow();
+        m_dragMode = DragMode::None;
+        m_dragHandle = -1;
+        m_dragEi = -1;
+        m_dragGroup.clear();
+        updateCursorForPos(pos);
+        return;
+    }
 
     const Title& t = m_doc->title();
     if (m_dragEi < 1 || m_dragEi >= (int)t.elements.size()) {
@@ -1305,7 +1363,7 @@ void CanvasWidget::mouseReleaseEvent(QMouseEvent* event)
         m_dragHandle = -1;
         m_dragEi = -1;
         m_dragGroup.clear();
-        updateCursorForPos(event->position());
+        updateCursorForPos(pos);
         return;
     }
 
@@ -1378,7 +1436,30 @@ void CanvasWidget::mouseReleaseEvent(QMouseEvent* event)
     m_dragHandle = -1;
     m_dragEi = -1;
     m_dragGroup.clear();
-    updateCursorForPos(event->position());
+    updateCursorForPos(pos);
+}
+
+void CanvasWidget::cancelMarquee()
+{
+    if (!m_marqueeActive) return;
+    m_marqueeActive = false;
+    update();
+}
+
+void CanvasWidget::focusOutEvent(QFocusEvent* event)
+{
+    finishDrag(mapFromGlobal(QCursor::pos()));
+    cancelMarquee();
+    QWidget::focusOutEvent(event);
+}
+
+bool CanvasWidget::event(QEvent* event)
+{
+    if (event->type() == QEvent::WindowDeactivate) {
+        finishDrag(mapFromGlobal(QCursor::pos()));
+        cancelMarquee();
+    }
+    return QWidget::event(event);
 }
 
 void CanvasWidget::leaveEvent(QEvent* event)

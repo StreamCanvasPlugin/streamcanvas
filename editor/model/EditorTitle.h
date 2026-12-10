@@ -45,10 +45,14 @@ private slots:
 private:
     const IElement* elementForSelection(const SelectionId& id) const;
     const IElement* elementForIndex(int elementIndex) const;
+    void captureIds();   // refresh m_selectedIds from m_selectedElements
 
     TitleDocument* m_doc;
     SelectionId m_selection;
     const IElement* m_selectedElement = nullptr;
     std::string m_selectedElementId;
     std::vector<const IElement*> m_selectedElements;
+    // Ids parallel to m_selectedElements, so validateSelection can re-point an
+    // entry whose element object was replaced (ReplaceElementCmd).
+    std::vector<std::string> m_selectedIds;
 };

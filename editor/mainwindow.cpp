@@ -1,5 +1,7 @@
 #include "mainwindow.h"
 #include "icons.h"
+#include "mcp/McpHttpServer.h"
+#include "mcp/McpTools.h"
 #include "model/EditorTitle.h"
 #include "model/TitleDocument.h"
 #include "model/UndoCommands.h"
@@ -21,10 +23,13 @@
 #include <SARibbonSystemButtonBar.h>
 
 #include <algorithm>
+#include <unordered_map>
+#include <functional>
 #include <qcheckbox.h>
 #include <string>
 
 #include <QAction>
+#include <QApplication>
 #include <QClipboard>
 #include <QCloseEvent>
 #include <QShowEvent>
@@ -46,6 +51,7 @@
 #include <QMessageBox>
 #include <QMimeData>
 #include <QPalette>
+#include <QSettings>
 #include <QSpinBox>
 #include <QStatusBar>
 #include <QTextBrowser>
@@ -115,6 +121,14 @@ MainWindow::MainWindow(QWidget* parent)
     // (3 rows of large icon buttons), which is too short for the dense
     // label+spinbox grids in RibbonFormatSection and squashes their rows.
     m_ribbon->setCategoryHeight(130);
+
+    m_mcpTools  = new McpTools(m_doc, m_editorTitle, this);
+    m_mcpServer = new McpHttpServer(m_mcpTools, this);
+    m_mcpTools->setBusyCheck([this] {
+        // The button check keeps a drag whose release was lost from blocking MCP for good.
+        return (m_interactiveEdit && (QApplication::mouseButtons() & Qt::LeftButton)) || QApplication::activeModalWidget() ||
+               QApplication::activePopupWidget();
+    });
 
     setupRibbon();
 
@@ -196,6 +210,18 @@ MainWindow::MainWindow(QWidget* parent)
     });
 
     statusBar()->showMessage("Untitled");
+
+    m_mcpStatusLabel = new QLabel(this);
+    m_mcpStatusLabel->hide();
+    statusBar()->addPermanentWidget(m_mcpStatusLabel);
+
+    // Start the MCP server after the window is built, if the user left it enabled.
+    if (QSettings().value("mcp/enabled", false).toBool())
+        QTimer::singleShot(0, this, [this]() {
+            m_mcpStartup = true;
+            m_mcpAction->setChecked(true);
+            m_mcpStartup = false;
+        });
 }
 
 // ── New element placement ───────────────────────────────────────────────────
@@ -206,15 +232,7 @@ nlohmann::json MainWindow::makeNewElementJson(const std::string& prefix, const s
     using json = nlohmann::json;
     const Title& t = m_doc->title();
 
-    // Scan existing element ids for the highest numeric suffix after `prefix`
-    // (same logic as the old per-callsite `nextId` lambdas).
-    int maxN = 0;
-    for (int i = 1; i < (int)t.elements.size(); ++i) {
-        const std::string& id = t.elements[i]->GetId();
-        if (id.rfind(prefix, 0) == 0)
-            try { maxN = std::max(maxN, std::stoi(id.substr(prefix.size()))); } catch (...) {}
-    }
-    const std::string newId = prefix + std::to_string(maxN + 1);
+    const std::string newId = m_doc->nextElementId(prefix);
     const int zOrder = std::max(0, (int)t.elements.size() - 1);
 
     double w = extra.contains("w") ? extra["w"].get<double>() : 200.0;
@@ -783,9 +801,9 @@ void MainWindow::setupRibbon()
     });
 
     connect(m_canvas, &CanvasWidget::interactiveEditStarted, this,
-            [this]() { m_treeView->setResetsSuppressed(true); });
+            [this]() { m_interactiveEdit = true; m_treeView->setResetsSuppressed(true); });
     connect(m_canvas, &CanvasWidget::interactiveEditFinished, this,
-            [this]() { m_treeView->setResetsSuppressed(false); });
+            [this]() { m_interactiveEdit = false; m_treeView->setResetsSuppressed(false); });
 }
 
 // ── Menu bar ──────────────────────────────────────────────────────────────────
@@ -799,6 +817,13 @@ void MainWindow::setupMenuBar()
     appMenu->addAction(m_saveAction);
     appMenu->addAction(m_saveAsAction);
     appMenu->addSeparator();
+
+    m_mcpAction = new QAction("Enable MCP Server", this);
+    m_mcpAction->setCheckable(true);
+    m_mcpAction->setToolTip("Let an AI assistant edit this title over MCP on 127.0.0.1");
+    connect(m_mcpAction, &QAction::toggled, this, &MainWindow::setMcpEnabled);
+    appMenu->addAction(m_mcpAction);
+    appMenu->addSeparator();
     appMenu->addAction(m_shortcutsAction);
     appMenu->addAction(m_aboutAction);
     appMenu->addSeparator();
@@ -808,6 +833,44 @@ void MainWindow::setupMenuBar()
         appBtn->setText("File");
         appBtn->setPopupMode(QToolButton::InstantPopup);
         appBtn->setMenu(appMenu);
+    }
+}
+
+void MainWindow::setMcpEnabled(bool on)
+{
+    // The setting records only what the user chose with the menu action. Applying the
+    // saved setting at startup, or a failed start, never writes it.
+    QSettings settings;
+    if (on) {
+        const uint p = settings.value("mcp/port", 8765).toUInt();
+        const quint16 port = (p >= 1 && p <= 65535) ? quint16(p) : quint16(8765);
+        QString error;
+        if (!m_mcpServer->start(port, &error)) {
+            {
+                QSignalBlocker block(m_mcpAction);
+                m_mcpAction->setChecked(false);
+            }
+            updateMcpStatus();
+            const QString msg = QString("Could not start the MCP server on port %1: %2").arg(port).arg(error);
+            statusBar()->showMessage(msg);
+            if (!m_mcpStartup)   // no modal box while the window is still starting
+                QMessageBox::warning(this, "MCP Server", msg);
+            return;
+        }
+    } else {
+        m_mcpServer->stop();
+    }
+    if (!m_mcpStartup) settings.setValue("mcp/enabled", on);
+    updateMcpStatus();
+}
+
+void MainWindow::updateMcpStatus()
+{
+    if (m_mcpServer->isListening()) {
+        m_mcpStatusLabel->setText(QString("MCP: http://127.0.0.1:%1/mcp").arg(m_mcpServer->port()));
+        m_mcpStatusLabel->show();
+    } else {
+        m_mcpStatusLabel->hide();
     }
 }
 
@@ -882,7 +945,12 @@ void MainWindow::onSaveAs()
 
 void MainWindow::closeEvent(QCloseEvent* event)
 {
-    maybeSave() ? event->accept() : event->ignore();
+    if (maybeSave()) {
+        m_mcpServer->stop();
+        event->accept();
+    } else {
+        event->ignore();
+    }
 }
 
 bool MainWindow::maybeSave()
@@ -1028,6 +1096,25 @@ void MainWindow::updateSelectionStatus()
 
 // ── Clipboard ─────────────────────────────────────────────────────────────────
 
+// The element and all its descendants in pre-order, each as elementToJson. The first
+// entry's x/y are made world coordinates, because a copy is pasted at the top level.
+static std::vector<nlohmann::json> collectElementTree(const VisualElement& root)
+{
+    std::vector<nlohmann::json> out;
+    std::function<void(const IElement*)> visit = [&](const IElement* e) {
+        if (const auto* ve = dynamic_cast<const VisualElement*>(e))
+            out.push_back(TitleDocument::elementToJson(*ve));
+        else
+            return;
+        for (const IElement* c : e->GetChildren()) visit(c);
+    };
+    visit(&root);
+    const Point gp = root.GetGlobalPosition();
+    out[0]["x"] = gp.x;
+    out[0]["y"] = gp.y;
+    return out;
+}
+
 void MainWindow::onCopy()
 {
     const SelectionId sel = m_editorTitle->selection();
@@ -1037,9 +1124,9 @@ void MainWindow::onCopy()
         sel.elementIndex >= 1 && sel.elementIndex < (int)t.elements.size()) {
         const auto* ve = dynamic_cast<const VisualElement*>(t.elements[sel.elementIndex].get());
         if (ve) {
-            nlohmann::json ej = TitleDocument::elementToJson(*ve);
-            ej["_clipboard_type"] = "element";
-            m_clipboard = std::move(ej);
+            // Clipboard payload: the element plus its descendants (pre-order).
+            m_clipboard = nlohmann::json{{"_clipboard_type", "element_tree"},
+                                         {"elements", collectElementTree(*ve)}};
         }
     }
     updateToolBarState(m_editorTitle->selection());
@@ -1080,37 +1167,47 @@ void MainWindow::deleteSelectedElement()
     }
 }
 
-std::string MainWindow::insertElementCopyImpl(nlohmann::json cb, double offset)
+std::string MainWindow::insertElementCopyImpl(std::vector<nlohmann::json> tree, double offset)
 {
-    const Title& t = m_doc->title();
-    std::string origType = cb.value("type", "rectangle");
-    std::string prefix = "element_";
-    if (origType == "text")       prefix = "text_";
-    else if (origType == "image") prefix = "image_";
-    else if (origType == "qr_code") prefix = "qr_";
+    if (tree.empty()) return {};
+    QUndoStack* stack = m_doc->undoStack();
+    std::unordered_map<std::string, std::string> newIdOf;   // old id -> new id
+    std::string rootId;
 
-    int maxN = 0;
-    for (int i = 1; i < (int)t.elements.size(); ++i) {
-        const std::string& eid = t.elements[i]->GetId();
-        if (eid.rfind(prefix, 0) == 0)
-            try { maxN = std::max(maxN, std::stoi(eid.substr(prefix.size()))); } catch (...) {}
+    if (tree.size() > 1) stack->beginMacro("Paste elements");
+    for (size_t i = 0; i < tree.size(); ++i) {
+        nlohmann::json cb = std::move(tree[i]);
+        cb.erase("mask");
+        const std::string oldId = cb.value("id", "");
+        // Pushed one at a time, so nextElementId already sees the copies made so far.
+        const std::string newId = m_doc->nextElementId(
+            TitleDocument::idPrefixForType(cb.value("type", "rectangle")));
+        cb["id"] = newId;
+        newIdOf[oldId] = newId;
+
+        if (i == 0) {
+            rootId = newId;
+            cb.erase("parent");   // the copy goes to the top level
+            cb["z_order"] = std::max(0, (int)m_doc->title().elements.size() - 1);
+            if (offset != 0.0) {   // children's x/y are local, so only the root moves
+                if (cb.contains("x")) cb["x"] = cb["x"].get<double>() + offset;
+                if (cb.contains("y")) cb["y"] = cb["y"].get<double>() + offset;
+            }
+        } else {
+            // Children keep their own z_order, which only orders them among siblings.
+            auto it = newIdOf.find(cb.value("parent", ""));
+            if (it != newIdOf.end()) cb["parent"] = it->second;
+            else cb.erase("parent");
+        }
+        stack->push(new AddElementCmd(m_doc, std::move(cb)));
     }
-    std::string newId = prefix + std::to_string(maxN + 1);
-
-    cb["id"] = newId;
-    cb["z_order"] = std::max(0, (int)t.elements.size() - 1);
-    if (offset != 0.0) {
-        if (cb.contains("x")) cb["x"] = cb["x"].get<double>() + offset;
-        if (cb.contains("y")) cb["y"] = cb["y"].get<double>() + offset;
-    }
-
-    m_doc->undoStack()->push(new AddElementCmd(m_doc, std::move(cb)));
-    return newId;
+    if (tree.size() > 1) stack->endMacro();
+    return rootId;
 }
 
-void MainWindow::insertElementCopy(nlohmann::json cb, double offset)
+void MainWindow::insertElementCopy(std::vector<nlohmann::json> tree, double offset)
 {
-    std::string newId = insertElementCopyImpl(std::move(cb), offset);
+    std::string newId = insertElementCopyImpl(std::move(tree), offset);
 
     const Title& t2 = m_doc->title();
     for (int i = 1; i < (int)t2.elements.size(); ++i)
@@ -1126,15 +1223,20 @@ void MainWindow::onDuplicate()
     const std::vector<int> indices = m_editorTitle->selectedIndices();
     if (indices.empty()) return;
     const Title& t = m_doc->title();
-    std::vector<nlohmann::json> sources;
-    for (int i : indices) {
-        if (i < 1 || i >= (int)t.elements.size()) continue;
-        const auto* ve = dynamic_cast<const VisualElement*>(t.elements[i].get());
-        if (!ve) continue;
-        nlohmann::json cb = TitleDocument::elementToJson(*ve);
-        cb.erase("mask");
-        cb.erase("parent");
-        sources.push_back(std::move(cb));
+    std::vector<const IElement*> selected;
+    for (int i : indices)
+        if (i >= 1 && i < (int)t.elements.size()) selected.push_back(t.elements[i].get());
+
+    // Each selected element is copied with its descendants, so skip a selected element
+    // whose ancestor is also selected (it is already part of that ancestor's copy).
+    std::vector<std::vector<nlohmann::json>> sources;
+    for (const IElement* el : selected) {
+        bool coveredByAncestor = false;
+        for (const IElement* a = el->GetParent(); a && !coveredByAncestor; a = a->GetParent())
+            coveredByAncestor = std::find(selected.begin(), selected.end(), a) != selected.end();
+        if (coveredByAncestor) continue;
+        if (const auto* ve = dynamic_cast<const VisualElement*>(el))
+            sources.push_back(collectElementTree(*ve));
     }
     if (sources.empty()) return;
     if (sources.size() == 1) { insertElementCopy(std::move(sources[0]), 10.0); return; }
@@ -1160,16 +1262,11 @@ void MainWindow::doPaste(bool inPlace)
     using json = nlohmann::json;
 
     if (m_clipboard.has_value()) {
-        json cb = *m_clipboard;
-        std::string clipType = cb.value("_clipboard_type", "");
-        cb.erase("_clipboard_type");
-        cb.erase("mask");
-        cb.erase("parent");
+        const json& cb = *m_clipboard;
         const double offset = inPlace ? 0.0 : 10.0;
-
-        if (clipType == "element") {
-            insertElementCopy(std::move(cb), offset);
-        }
+        if (cb.value("_clipboard_type", "") == "element_tree" && cb.contains("elements")
+            && cb["elements"].is_array() && !cb["elements"].empty())
+            insertElementCopy(cb["elements"].get<std::vector<json>>(), offset);
 
         updateToolBarState(m_editorTitle->selection());
         return;
