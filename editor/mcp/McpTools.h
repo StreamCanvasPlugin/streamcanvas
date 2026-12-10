@@ -12,9 +12,9 @@ class TitleDocument;
 class EditorTitle;
 
 // MCP (Model Context Protocol) JSON-RPC 2.0 dispatcher and tool implementations.
-// No networking: a transport passes each request object to handle() and sends
-// back the returned response. Must be called from the GUI thread, because the
-// tools mutate the TitleDocument through its undo stack.
+// No transport: the caller passes each request object to handle() and sends back
+// the returned response. Call it from one thread only, because the tools mutate
+// the TitleDocument through its undo stack.
 class McpTools : public QObject {
     Q_OBJECT
 public:
@@ -22,11 +22,6 @@ public:
 
     // Returns the response object, or nullopt for a notification (no "id").
     std::optional<nlohmann::json> handle(const nlohmann::json& request);
-
-    // Returns true while the editor is busy (a modal dialog, a popup menu or a canvas
-    // drag). Tools that change the document are refused while it returns true.
-    // Default: never busy.
-    void setBusyCheck(std::function<bool()> busy) { m_busy = std::move(busy); }
 
 private:
     struct Tool {
@@ -49,6 +44,9 @@ private:
     nlohmann::json toolUndo(const nlohmann::json& args);
     nlohmann::json toolRedo(const nlohmann::json& args);
     nlohmann::json toolRenderPreview(const nlohmann::json& args);
+    nlohmann::json toolNewTitle(const nlohmann::json& args);
+    nlohmann::json toolOpenTitle(const nlohmann::json& args);
+    nlohmann::json toolSaveTitle(const nlohmann::json& args);
 
     // Helpers
     nlohmann::json titleSummary(bool withElements) const;
@@ -62,5 +60,4 @@ private:
     TitleDocument* m_doc;
     EditorTitle* m_editorTitle;
     std::vector<Tool> m_tools;
-    std::function<bool()> m_busy = [] { return false; };
 };

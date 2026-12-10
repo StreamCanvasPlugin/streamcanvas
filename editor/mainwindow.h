@@ -15,10 +15,7 @@ class AnimationTimingPanel;
 class RibbonFormatSection;
 class QAction;
 class QCloseEvent;
-class QLabel;
 class QLineEdit;
-class McpTools;
-class McpHttpServer;
 class QComboBox;
 class QSpinBox;
 
@@ -49,8 +46,6 @@ private slots:
 
 private:
     void setupMenuBar();
-    void setMcpEnabled(bool on);
-    void updateMcpStatus();
     void setupRibbon();
     void updateWindowTitle();
     void updateToolBarState(SelectionId sel);
@@ -123,11 +118,4 @@ private:
     QAction* m_addQrCodeAction{nullptr};
 
     SARibbonBar* m_ribbon{nullptr};
-
-    McpTools*      m_mcpTools{nullptr};
-    McpHttpServer* m_mcpServer{nullptr};
-    QAction*       m_mcpAction{nullptr};
-    QLabel*        m_mcpStatusLabel{nullptr};
-    bool           m_mcpStartup{false};     // true while the saved setting is being applied
-    bool           m_interactiveEdit{false}; // a canvas drag is in progress
 };

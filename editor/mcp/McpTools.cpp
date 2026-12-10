@@ -7,6 +7,8 @@
 #include <stdexcept>
 
 #include <QByteArray>
+#include <QDir>
+#include <QFileInfo>
 #include <QString>
 #include <QUndoCommand>
 #include <QUndoStack>
@@ -34,7 +36,9 @@ constexpr const char* kLatestProtocol = "2025-06-18";
 constexpr int kMaxTitleDim = 16384;
 
 const char* const kInstructions =
-    "This server edits the title that is open in the StreamCanvas editor. "
+    "This server edits one StreamCanvas title at a time (the open title; at the start it is "
+    "an empty new title). To make several titles: new_title, build it, save_title with a path, "
+    "then new_title again. open_title loads an existing .ogt file. "
     "Elements use the element schema of the .ogt title.json file. "
     "The x and y of an element are local to its parent. "
     "Colors are RGBA arrays with values from 0 to 1. "
@@ -208,13 +212,45 @@ void McpTools::registerTools()
     };
 
     add("get_title",
-        "Returns the title that is open in the editor: name, width and height in pixels, "
+        "Returns the open title: name, file path (null if never saved), width and height in pixels, "
         "brand colors, whether it has unsaved changes, and every element. Elements are listed in "
         "storage order and use the .ogt element JSON (id, type, x, y, w, h, parent, fill, ...). "
         "An element with a 'parent' field is positioned relative to that parent. "
         "Call this first to see what exists before editing.",
         R"({"type":"object","properties":{},"additionalProperties":false})",
         &McpTools::toolGetTitle);
+
+    add("new_title",
+        "Starts a new empty title and closes the open one. Defaults: name 'new_title', 1920x1080 pixels. "
+        "Refused if the open title has unsaved changes, unless discard_changes is true: save it first with "
+        "save_title if you want to keep it. Returns the new title summary.",
+        R"({"type":"object","properties":{
+            "name":{"type":"string"},
+            "width":{"type":"integer","minimum":1,"maximum":16384,"default":1920},
+            "height":{"type":"integer","minimum":1,"maximum":16384,"default":1080},
+            "discard_changes":{"type":"boolean","default":false}},
+            "additionalProperties":false})",
+        &McpTools::toolNewTitle);
+
+    add("open_title",
+        "Opens a .ogt title file and closes the open one. 'path' may be relative to the working "
+        "directory of the server. Refused if the open title has unsaved changes, unless discard_changes "
+        "is true. Returns the title summary, plus 'load_diagnostic' when the file came from a newer "
+        "version of the format.",
+        R"({"type":"object","properties":{"path":{"type":"string"},
+            "discard_changes":{"type":"boolean","default":false}},
+            "required":["path"],"additionalProperties":false})",
+        &McpTools::toolOpenTitle);
+
+    add("save_title",
+        "Saves the open title as a .ogt file. With 'path' it saves to that file ('.ogt' is added unless "
+        "the path already ends in .ogt, so 'title.v2' becomes 'title.v2.ogt') and the title is then "
+        "associated with it. An existing file other than the title's own file is not overwritten unless "
+        "'overwrite' is true. Without 'path' it saves to the file the title was opened from or last "
+        "saved to; that is an error for a title never saved. Returns the absolute path.",
+        R"({"type":"object","properties":{"path":{"type":"string"},
+            "overwrite":{"type":"boolean","default":false}},"additionalProperties":false})",
+        &McpTools::toolSaveTitle);
 
     add("get_element_template",
         "Returns the full JSON of a new element of the given type with every field at its default "
@@ -359,14 +395,6 @@ std::optional<json> McpTools::handle(const json& request)
         if (args.is_null()) args = json::object();
         if (!args.is_object()) return rpcError(id, -32602, "Invalid params: 'arguments' must be an object");
 
-        const bool readOnly = name == "get_title" || name == "get_element_template" ||
-                              name == "render_preview";
-        if (!readOnly && m_busy && m_busy())
-            return rpcResult(id, {{"content", json::array({{{"type", "text"},
-                {"text", "The editor is busy (a dialog is open or an edit is in progress). "
-                         "Retry shortly."}}})},
-                                  {"isError", true}});
-
         try {
             return rpcResult(id, {{"content", tool->run(args)}});
         } catch (const std::exception& e) {
@@ -409,7 +437,9 @@ json McpTools::titleSummary(bool withElements) const
                 {"width", t.width},
                 {"height", t.height},
                 {"brand_colors", colors},
-                {"modified", m_doc->isModified()}};
+                {"modified", m_doc->isModified()},
+                {"path", m_doc->filePath().isEmpty() ? json(nullptr)
+                                                     : json(m_doc->filePath().toStdString())}};
     if (withElements) {
         json els = json::array();
         for (size_t i = 1; i < t.elements.size(); ++i)
@@ -453,6 +483,93 @@ void McpTools::runMacro(const QString& name, const std::function<void()>& fn)
 json McpTools::toolGetTitle(const json&)
 {
     return textContent(titleSummary(true));
+}
+
+namespace {
+
+void requireSaved(const TitleDocument& doc, const json& args)
+{
+    if (doc.isModified() && !args.value("discard_changes", false))
+        fail("The open title has unsaved changes. Save it with save_title first, or pass "
+             "discard_changes: true to throw them away.");
+}
+
+void checkDiscardFlag(const json& args)
+{
+    if (args.contains("discard_changes") && !args["discard_changes"].is_boolean())
+        fail("'discard_changes' must be a boolean.");
+}
+
+}  // namespace
+
+json McpTools::toolNewTitle(const json& args)
+{
+    requireArgObject(args);
+    checkDiscardFlag(args);
+    QString name;
+    if (args.contains("name")) {
+        if (!args["name"].is_string()) fail("'name' must be a string.");
+        name = QString::fromStdString(args["name"].get<std::string>());
+    }
+    auto dim = [&](const char* key) {
+        if (!args.contains(key)) return 0;
+        const json& v = args[key];
+        if (!v.is_number_integer() || v.get<long long>() < 1 || v.get<long long>() > kMaxTitleDim)
+            fail(std::string("'") + key + "' must be an integer from 1 to " +
+                 std::to_string(kMaxTitleDim) + ".");
+        return v.get<int>();
+    };
+    const int width = dim("width"), height = dim("height");
+    requireSaved(*m_doc, args);
+
+    m_doc->reset(name, width, height);   // not undoable, not modified
+    return textContent(titleSummary(false));
+}
+
+json McpTools::toolOpenTitle(const json& args)
+{
+    requireArgObject(args);
+    checkDiscardFlag(args);
+    const std::string path = requireString(args, "path");
+    if (path.empty()) fail("'path' must not be empty.");
+    requireSaved(*m_doc, args);
+
+    const QString abs = QFileInfo(QString::fromStdString(path)).absoluteFilePath();
+    if (!m_doc->load(abs)) fail("Could not open " + abs.toStdString() + ": " + m_doc->lastError().toStdString());
+
+    json out = titleSummary(false);
+    const auto& diag = m_doc->lastLoadDiagnostic();
+    if (diag.severity != Title::LoadDiagnostic::Severity::None)
+        out["load_diagnostic"] = {{"severity", diag.severity == Title::LoadDiagnostic::Severity::Warning
+                                                   ? "warning" : "info"},
+                                  {"message", diag.message}};
+    return textContent(out);
+}
+
+json McpTools::toolSaveTitle(const json& args)
+{
+    requireArgObject(args);
+    bool ok = false;
+    if (args.contains("path")) {
+        if (!args["path"].is_string() || args["path"].get<std::string>().empty())
+            fail("'path' must be a non-empty string.");
+        if (args.contains("overwrite") && !args["overwrite"].is_boolean())
+            fail("'overwrite' must be a boolean.");
+        QString abs = QFileInfo(QString::fromStdString(args["path"].get<std::string>())).absoluteFilePath();
+        if (QFileInfo(abs).suffix().compare("ogt", Qt::CaseInsensitive) != 0) abs += ".ogt";
+        const QFileInfo target(abs);
+        const bool isOwnFile = !m_doc->filePath().isEmpty() &&
+                               target.canonicalFilePath() == QFileInfo(m_doc->filePath()).canonicalFilePath();
+        if (target.exists() && !isOwnFile && !args.value("overwrite", false))
+            fail("File exists; pass overwrite: true to replace " + abs.toStdString());
+        ok = m_doc->saveAs(abs);
+    } else {
+        if (m_doc->filePath().isEmpty())
+            fail("This title has never been saved. Give 'path' to say where to save it.");
+        ok = m_doc->save();
+    }
+    if (!ok) fail("Could not save: " + m_doc->lastError().toStdString());
+    return textContent({{"path", m_doc->filePath().toStdString()}});
 }
 
 json McpTools::toolGetElementTemplate(const json& args)

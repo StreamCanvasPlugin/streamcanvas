@@ -1260,3 +1260,10 @@ HTTP MCP server inside the editor, enabled from the File menu, that lets an AI a
 
 ## Current State
 MCP server implemented, built, unit-tested and curl-tested. The two pre-existing bugs found during review (dangling children on delete, stuck drag on lost release) are fixed and unit-tested where testable.
+
+### 2026-12-10 — MCP moved from HTTP to stdio (user request)
+- `stream-canvas-editor --mcp` runs a headless stdio MCP server (QCoreApplication, no window, no Qt platform plugin). HTTP server, File-menu toggle, QSettings, busy check and Qt Network removed.
+- New tools: `new_title`, `open_title`, `save_title` (`overwrite` flag, `.ogt` appended unless already the suffix). One title open at a time; `new_title`/`open_title` refuse when modified unless `discard_changes`.
+- Reviewer APPROVE (round 2). Build exit 0; `ctest` → `100% tests passed, 0 tests failed out of 2`.
+- Stdio run with DISPLAY/WAYLAND_DISPLAY unset: 8 requests → 7 JSON lines (ids 1-7), exit 0, stderr 0 bytes; created `first.ogt` (433 B) and `second.ogt` (365 B) in one session.
+- Not verified: Windows `_setmode` and GUI-subsystem stdio, macOS bundle path; a real MCP client.

@@ -7,6 +7,8 @@
 #include "model/UndoCommands.h"
 
 #include <QByteArray>
+#include <QFileInfo>
+#include <QTemporaryDir>
 #include <QGuiApplication>
 #include <array>
 #include <cmath>
@@ -98,7 +100,7 @@ void testProtocol()
           "request without method echoes id in -32600");
 
     r = f.rpc("tools/list");
-    check(r["result"]["tools"].size() == 9, "tools/list has 9 tools");
+    check(r["result"]["tools"].size() == 12, "tools/list has 12 tools");
 }
 
 void testAddElements()
@@ -233,23 +235,83 @@ void testTemplate()
     check(isError(f.call("get_element_template", {{"type", "bogus"}})), "template rejects bad type");
 }
 
-void testBusy()
+void testFileTools()
 {
+    QTemporaryDir dir;
+    check(dir.isValid(), "temp dir created");
+    const std::string path = dir.filePath("t1").toStdString();   // no extension: .ogt is added
+
     Fixture f;
-    bool busy = true;
-    f.tools.setBusyCheck([&] { return busy; });
-    const int idx = f.stackIndex();
-    json r = f.call("add_elements", {{"elements", json::array({elementSpec("rectangle", "a")})}});
-    check(isError(r), "add_elements is rejected while busy");
-    check(r["result"]["content"][0]["text"].get<std::string>().find("busy") != std::string::npos,
-          "busy error says the editor is busy");
-    check(f.count() == 0 && f.stackIndex() == idx, "busy rejection leaves the document unchanged");
-    check(isError(f.call("undo")), "undo is rejected while busy");
-    check(!isError(f.call("get_title")), "get_title still works while busy");
-    check(!isError(f.call("get_element_template", {{"type", "text"}})), "get_element_template works while busy");
-    busy = false;
-    check(!isError(f.call("add_elements", {{"elements", json::array({elementSpec("rectangle", "a")})}})),
-          "add_elements works again when not busy");
+    // A fresh title is not modified, so new_title works.
+    check(!isError(f.call("new_title", {{"name", "first"}, {"width", 800}, {"height", 600}})),
+          "new_title on an unmodified title works");
+    check(f.doc.title().width == 800 && f.doc.title().height == 600 && f.doc.titleName() == "first",
+          "new_title applies name and size");
+    check(!f.doc.undoStack()->canUndo() && !f.doc.isModified(),
+          "new_title leaves nothing on the undo stack and is not modified");
+
+    // Never saved: save_title without a path fails.
+    check(isError(f.call("save_title")), "save_title without a path on a never-saved title is an error");
+
+    f.call("add_elements", {{"elements", json::array({elementSpec("rectangle", "a"),
+                                                      elementSpec("text", "b", {{"parent", "a"}})})}});
+    check(f.doc.isModified(), "title is modified after an edit");
+
+    // Modified: new_title and open_title are refused unless discard_changes is true.
+    json r = f.call("new_title");
+    check(isError(r) && f.count() == 2, "new_title is refused on a modified title");
+    check(isError(f.call("open_title", {{"path", path + ".ogt"}})), "open_title is refused on a modified title");
+
+    r = f.call("save_title", {{"path", path}});
+    check(!isError(r) && payload(r)["path"] == path + ".ogt", "save_title adds .ogt and returns the absolute path");
+    check(QFileInfo::exists(QString::fromStdString(path) + ".ogt"), "the file exists");
+    check(!f.doc.isModified(), "title is not modified after saving");
+    check(!isError(f.call("save_title")), "save_title without a path works after the first save");
+
+    r = f.call("get_title");
+    check(payload(r)["path"] == path + ".ogt", "get_title reports the path");
+
+    check(!isError(f.call("new_title")), "new_title works after saving");
+    check(f.count() == 0 && payload(f.call("get_title"))["path"].is_null(), "new title is empty and has no path");
+
+    r = f.call("open_title", {{"path", path + ".ogt"}});
+    check(!isError(r), "open_title loads the saved file");
+    check(f.count() == 2 && hasElement(f, "a") && hasElement(f, "b"), "elements are preserved");
+    check(f.doc.getElement("b").GetParent() == &f.doc.getElement("a"), "parent link is preserved");
+    check(!f.doc.undoStack()->canUndo(), "open_title clears the undo stack");
+
+    // discard_changes
+    f.call("add_elements", {{"elements", json::array({elementSpec("rectangle", "c")})}});
+    check(isError(f.call("new_title")), "new_title refused again after an edit");
+    check(!isError(f.call("new_title", {{"discard_changes", true}})) && f.count() == 0,
+          "new_title with discard_changes works");
+
+    f.call("add_elements", {{"elements", json::array({elementSpec("rectangle", "keep")})}});
+    f.call("save_title", {{"path", path + "_keep"}});
+    const std::string keepName = f.doc.titleName().toStdString();
+    const QString keepPath = f.doc.filePath();
+    check(isError(f.call("open_title", {{"path", dir.filePath("missing.ogt").toStdString()}})),
+          "open_title on a missing file is an error");
+    check(f.count() == 1 && hasElement(f, "keep") && f.doc.titleName().toStdString() == keepName &&
+              f.doc.filePath() == keepPath,
+          "failed open_title leaves the previous title unchanged");
+
+    // save_title: suffix and overwrite rules.
+    const std::string v2 = dir.filePath("title.v2").toStdString();
+    r = f.call("save_title", {{"path", v2}});
+    check(!isError(r) && payload(r)["path"] == v2 + ".ogt", "title.v2 becomes title.v2.ogt");
+    r = f.call("save_title", {{"path", dir.filePath("UP.OGT").toStdString()}});
+    check(!isError(r) && payload(r)["path"] == dir.filePath("UP.OGT").toStdString(), "an uppercase .OGT suffix is kept");
+    f.call("new_title");
+    f.call("add_elements", {{"elements", json::array({elementSpec("text", "other")})}});
+    r = f.call("save_title", {{"path", v2 + ".ogt"}});
+    check(isError(r) && r["result"]["content"][0]["text"].get<std::string>().find("overwrite") != std::string::npos,
+          "save_title refuses to overwrite an existing file");
+    check(!isError(f.call("save_title", {{"path", v2 + ".ogt"}, {"overwrite", true}})),
+          "save_title overwrites with overwrite: true");
+    check(!isError(f.call("save_title", {{"path", v2 + ".ogt"}})),
+          "saving to the title's own file needs no overwrite flag");
+    check(isError(f.call("new_title", {{"width", 0}})), "new_title rejects a bad width");
 }
 
 void testRemoveSubtree()
@@ -382,7 +444,7 @@ int main(int argc, char** argv)
     testDelete();
     testTemplate();
     testRender();
-    testBusy();
+    testFileTools();
     testRemoveSubtree();
     testRemoveChildBeforeParent();
 

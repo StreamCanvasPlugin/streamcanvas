@@ -40,7 +40,9 @@ public:
     QUndoStack* undoStack() { return &m_undoStack; }
 
     // Reset to an empty title, clearing file path and undo stack
-    void reset();
+    // `name`, `width` and `height` replace the defaults when given (non-empty / positive).
+    // None of this goes on the undo stack, and the result is not marked modified.
+    void reset(const QString& name = {}, int width = 0, int height = 0);
 
     // All mutations go through here; fn may freely modify m_title
     void applyMutation(std::function<void(Title&)> fn);

@@ -1,7 +1,5 @@
 #include "mainwindow.h"
 #include "icons.h"
-#include "mcp/McpHttpServer.h"
-#include "mcp/McpTools.h"
 #include "model/EditorTitle.h"
 #include "model/TitleDocument.h"
 #include "model/UndoCommands.h"
@@ -29,7 +27,6 @@
 #include <string>
 
 #include <QAction>
-#include <QApplication>
 #include <QClipboard>
 #include <QCloseEvent>
 #include <QShowEvent>
@@ -51,7 +48,6 @@
 #include <QMessageBox>
 #include <QMimeData>
 #include <QPalette>
-#include <QSettings>
 #include <QSpinBox>
 #include <QStatusBar>
 #include <QTextBrowser>
@@ -121,14 +117,6 @@ MainWindow::MainWindow(QWidget* parent)
     // (3 rows of large icon buttons), which is too short for the dense
     // label+spinbox grids in RibbonFormatSection and squashes their rows.
     m_ribbon->setCategoryHeight(130);
-
-    m_mcpTools  = new McpTools(m_doc, m_editorTitle, this);
-    m_mcpServer = new McpHttpServer(m_mcpTools, this);
-    m_mcpTools->setBusyCheck([this] {
-        // The button check keeps a drag whose release was lost from blocking MCP for good.
-        return (m_interactiveEdit && (QApplication::mouseButtons() & Qt::LeftButton)) || QApplication::activeModalWidget() ||
-               QApplication::activePopupWidget();
-    });
 
     setupRibbon();
 
@@ -210,18 +198,6 @@ MainWindow::MainWindow(QWidget* parent)
     });
 
     statusBar()->showMessage("Untitled");
-
-    m_mcpStatusLabel = new QLabel(this);
-    m_mcpStatusLabel->hide();
-    statusBar()->addPermanentWidget(m_mcpStatusLabel);
-
-    // Start the MCP server after the window is built, if the user left it enabled.
-    if (QSettings().value("mcp/enabled", false).toBool())
-        QTimer::singleShot(0, this, [this]() {
-            m_mcpStartup = true;
-            m_mcpAction->setChecked(true);
-            m_mcpStartup = false;
-        });
 }
 
 // ── New element placement ───────────────────────────────────────────────────
@@ -801,9 +777,9 @@ void MainWindow::setupRibbon()
     });
 
     connect(m_canvas, &CanvasWidget::interactiveEditStarted, this,
-            [this]() { m_interactiveEdit = true; m_treeView->setResetsSuppressed(true); });
+            [this]() { m_treeView->setResetsSuppressed(true); });
     connect(m_canvas, &CanvasWidget::interactiveEditFinished, this,
-            [this]() { m_interactiveEdit = false; m_treeView->setResetsSuppressed(false); });
+            [this]() { m_treeView->setResetsSuppressed(false); });
 }
 
 // ── Menu bar ──────────────────────────────────────────────────────────────────
@@ -818,12 +794,6 @@ void MainWindow::setupMenuBar()
     appMenu->addAction(m_saveAsAction);
     appMenu->addSeparator();
 
-    m_mcpAction = new QAction("Enable MCP Server", this);
-    m_mcpAction->setCheckable(true);
-    m_mcpAction->setToolTip("Let an AI assistant edit this title over MCP on 127.0.0.1");
-    connect(m_mcpAction, &QAction::toggled, this, &MainWindow::setMcpEnabled);
-    appMenu->addAction(m_mcpAction);
-    appMenu->addSeparator();
     appMenu->addAction(m_shortcutsAction);
     appMenu->addAction(m_aboutAction);
     appMenu->addSeparator();
@@ -833,44 +803,6 @@ void MainWindow::setupMenuBar()
         appBtn->setText("File");
         appBtn->setPopupMode(QToolButton::InstantPopup);
         appBtn->setMenu(appMenu);
-    }
-}
-
-void MainWindow::setMcpEnabled(bool on)
-{
-    // The setting records only what the user chose with the menu action. Applying the
-    // saved setting at startup, or a failed start, never writes it.
-    QSettings settings;
-    if (on) {
-        const uint p = settings.value("mcp/port", 8765).toUInt();
-        const quint16 port = (p >= 1 && p <= 65535) ? quint16(p) : quint16(8765);
-        QString error;
-        if (!m_mcpServer->start(port, &error)) {
-            {
-                QSignalBlocker block(m_mcpAction);
-                m_mcpAction->setChecked(false);
-            }
-            updateMcpStatus();
-            const QString msg = QString("Could not start the MCP server on port %1: %2").arg(port).arg(error);
-            statusBar()->showMessage(msg);
-            if (!m_mcpStartup)   // no modal box while the window is still starting
-                QMessageBox::warning(this, "MCP Server", msg);
-            return;
-        }
-    } else {
-        m_mcpServer->stop();
-    }
-    if (!m_mcpStartup) settings.setValue("mcp/enabled", on);
-    updateMcpStatus();
-}
-
-void MainWindow::updateMcpStatus()
-{
-    if (m_mcpServer->isListening()) {
-        m_mcpStatusLabel->setText(QString("MCP: http://127.0.0.1:%1/mcp").arg(m_mcpServer->port()));
-        m_mcpStatusLabel->show();
-    } else {
-        m_mcpStatusLabel->hide();
     }
 }
 
@@ -946,7 +878,6 @@ void MainWindow::onSaveAs()
 void MainWindow::closeEvent(QCloseEvent* event)
 {
     if (maybeSave()) {
-        m_mcpServer->stop();
         event->accept();
     } else {
         event->ignore();

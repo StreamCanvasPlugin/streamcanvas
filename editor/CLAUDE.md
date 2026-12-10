@@ -80,18 +80,20 @@ Add-element ribbon actions require an element selection; delete is handled by `R
 
 ## MCP server (`mcp/`)
 
-The editor can run an MCP server (Streamable HTTP, JSON responses only, no SSE) so an AI agent can build titles. File menu → "Enable MCP Server". Settings: `QSettings` `mcp/enabled` (written only when the user toggles the action), `mcp/port` (default 8765). Agent setup:
+`stream-canvas-editor --mcp` runs a headless MCP server over stdio (newline-delimited JSON-RPC, no window, no Qt event loop) so an AI agent can build titles. `main.cpp` checks for `--mcp` before it creates a `QApplication`, uses a `QCoreApplication` (no platform plugin is needed, so packaged builds work), and skips the palette, icons and ribbon setup. Stdout carries protocol messages only; logs go to stderr. Agent setup:
 
 ```bash
-claude mcp add --transport http streamcanvas http://127.0.0.1:8765/mcp
+claude mcp add streamcanvas -- /path/to/stream-canvas-editor --mcp
 ```
 
-- **`McpHttpServer`** — `QTcpServer` on 127.0.0.1 only, minimal HTTP/1.1 with keep-alive. `POST /mcp` → `McpTools::handle`. Rejects with 403 any `Origin`/`Host` that is not localhost, 127.0.0.1 or ::1 (blocks browser pages and DNS rebinding). No token.
-- **`McpTools`** — JSON-RPC dispatch and the tools. Depends only on `TitleDocument` and `EditorTitle`, so `tests/test_mcp_tools.cpp` drives it without a window. Runs on the GUI thread.
+- **`McpTools`** — JSON-RPC dispatch and the tools. Depends only on `TitleDocument` and `EditorTitle`, so `tests/test_mcp_tools.cpp` drives it without a window or a transport. One title is open at a time; to make several, `new_title`, build, `save_title` with a path, `new_title` again.
 
 | Tool | Effect |
 |---|---|
-| `get_title` | Title fields plus every element as `.ogt` element JSON |
+| `get_title` | Title fields, file path (null if never saved) and every element as `.ogt` element JSON |
+| `new_title` | `reset()` with name/size; not undoable. Refused when the title is modified unless `discard_changes` |
+| `open_title` | `TitleDocument::load`; returns a `load_diagnostic` for files from a newer format. Same unsaved-work guard |
+| `save_title` | `saveAs(path)` (adds `.ogt` if no extension) or `save()`; error if never saved and no path |
 | `get_element_template` | Full default JSON for a type, including fields the serializer omits |
 | `set_title_properties` | name, width, height, brand_colors |
 | `add_elements` | Adds elements in order; missing ids are generated with `TitleDocument::nextElementId` |
@@ -102,8 +104,7 @@ claude mcp add --transport http streamcanvas http://127.0.0.1:8765/mcp
 
 Rules:
 - Each mutating call is one undo macro. All validation runs before `beginMacro`, so a rejected call changes nothing.
-- While the user drags on the canvas (left button held) or a modal dialog or popup is open, mutating tools return "editor is busy". Read-only tools still work.
-- No file tools (new/open/save): the agent edits only the open title.
+- `new_title` and `open_title` never discard unsaved work silently. Relative paths resolve against the process's working directory.
 - `ReplaceElementCmd` swaps an element for a re-parsed one in the same vector slot. Children move over and keep their local bounds; undo restores the children's exact bounds so a fit-to-children pass computes no shift.
 
 ## Key conventions

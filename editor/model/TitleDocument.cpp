@@ -168,12 +168,12 @@ QList<QColor> TitleDocument::defaultBrandColors()
     };
 }
 
-void TitleDocument::reset()
+void TitleDocument::reset(const QString& name, int width, int height)
 {
     m_title = Title{};
-    m_title.name = "new_title";
-    m_title.width = 1920;
-    m_title.height = 1080;
+    m_title.name = name.isEmpty() ? std::string("new_title") : name.toStdString();
+    m_title.width = width > 0 ? width : 1920;
+    m_title.height = height > 0 ? height : 1080;
     m_brandColors = defaultBrandColors();
     m_filePath.clear();
     m_undoStack.clear();
