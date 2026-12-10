@@ -5,7 +5,7 @@ Live broadcast graphics for OBS Studio.
 | Folder | What it is | Build |
 |---|---|---|
 | [`plugin/`](plugin) | OBS Studio plugin ("Graphics Source" + dock) | `cmake -S plugin -B build-plugin && cmake --build build-plugin` |
-| [`editor/`](editor) | Standalone Qt6 title editor | `cmake -S editor -B build-editor && cmake --build build-editor` |
+| [`editor/`](editor) | Standalone Qt6 title editor; `--mcp` runs it as an MCP server for AI agents | `cmake -S editor -B build-editor && cmake --build build-editor` |
 | [`engine/`](engine) | Rendering engine shared by both (not released on its own) | `cmake -S engine -B build-engine -DBUILD_TESTS=ON && cmake --build build-engine` |
 
 `plugin/` and `editor/` are separate CMake projects. Each adds `../engine` with
